@@ -78,6 +78,7 @@ class FederalDateTests(unittest.TestCase):
             today=dt.date(2026, 12, 23),
             history_complete=False,
             history_error="HTTP 503",
+            history_required=True,
         )
         self.assertEqual(status, "client_request_failed")
         self.assertIsNone(lag)
@@ -286,10 +287,18 @@ class VerifierAndHistoryTests(unittest.TestCase):
             handle.write(json.dumps(clock) + "\n")
         with open(coverage_path, "w", encoding="utf-8") as handle:
             json.dump({"ok": True}, handle)
+        manifest_path = os.path.join(run_dir, "agent-manifest.json")
+        llms_path = os.path.join(run_dir, "llms.txt")
+        with open(manifest_path, "w", encoding="utf-8") as handle:
+            json.dump({"run_id": run_id, "feeds": {"records_jsonl": f"out/runs/{run_id}/records.jsonl"}}, handle)
+        with open(llms_path, "w", encoding="utf-8") as handle:
+            handle.write("guide\n")
         artifacts = {
             "records.jsonl": ledger.record_artifact("records.jsonl", records_path, 1),
             "release_clock.jsonl": ledger.record_artifact("release_clock.jsonl", clock_path, 1),
             "coverage_matrix.json": ledger.record_artifact("coverage_matrix.json", coverage_path, None),
+            "agent-manifest.json": ledger.record_artifact("agent-manifest.json", manifest_path, None),
+            "llms.txt": ledger.record_artifact("llms.txt", llms_path, None),
             "record.schema.json": ledger.record_artifact("record.schema.json", os.path.join(root, "schemas", "record.schema.json")),
             "clock_event.schema.json": ledger.record_artifact("clock_event.schema.json", os.path.join(root, "schemas", "clock_event.schema.json")),
             "ledger_entry.schema.json": ledger.record_artifact("ledger_entry.schema.json", os.path.join(root, "schemas", "ledger_entry.schema.json")),
@@ -368,6 +377,179 @@ class VerifierAndHistoryTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(root, "out", "runs", "run-3", "COMPLETE")))
             self.assertTrue(verify_all(root, run_dir=first)["ok"])
             self.assertTrue(verify_all(root, run_dir=second)["ok"])
+        finally:
+            shutil.rmtree(root)
+
+
+def _history_fetch(history_mode: str):
+    def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+        if "submission_periods" in url:
+            payload = {
+                "available_periods": [
+                    {
+                        "submission_fiscal_year": 2026,
+                        "submission_fiscal_quarter": quarter,
+                        "is_quarter": True,
+                        "certification_due_date": due,
+                    }
+                    for quarter, due in (
+                        (1, "2026-02-18T00:00:00Z"),
+                        (2, "2026-05-16T00:00:00Z"),
+                        (3, "2026-08-15T00:00:00Z"),
+                        (4, "2026-11-17T00:00:00Z"),
+                    )
+                ]
+            }
+            return json.dumps(payload).encode(), {}, 200, None
+        if "publish_dates" in url:
+            agency = {
+                "toptier_code": "999",
+                "agency_name": "Example Agency",
+                "periods": [
+                    {
+                        "period": month,
+                        "quarter": quarter,
+                        "quarterly": True,
+                        "submission_dates": {
+                            "publication_date": "2026-01-10",
+                            "certification_date": cert,
+                        },
+                    }
+                    for quarter, month, cert in (
+                        (1, 3, "2026-03-01"),
+                        (2, 6, "2026-02-01"),
+                        (3, 9, "2026-07-01"),
+                        (4, 12, "2026-10-01"),
+                    )
+                ],
+            }
+            missing = {
+                "toptier_code": "998",
+                "agency_name": "Example Missing Agency",
+                "periods": [
+                    {
+                        "period": month,
+                        "quarter": quarter,
+                        "quarterly": True,
+                        "submission_dates": {},
+                    }
+                    for quarter, month in ((1, 3), (2, 6), (3, 9), (4, 12))
+                ],
+            }
+            return _page([agency, missing], 1, 2, False), {}, 200, None
+        if "submission_history" in url:
+            if history_mode == "all_503":
+                return b'{"error":"unavailable"}', {}, 503, "HTTP 503"
+            if history_mode == "page2_503":
+                if "page=1" in url or url.endswith("limit=50"):
+                    # collect_paginated always appends page=
+                    pass
+                if "page=2" in url:
+                    return b'{"error":"unavailable"}', {}, 503, "HTTP 503"
+                return _page(
+                    [{"publication_date": "2026-01-10", "certification_date": "2026-03-01"}],
+                    1,
+                    2,
+                    True,
+                ), {}, 200, None
+            if history_mode == "empty":
+                return _page([], 1, 0, False), {}, 200, None
+            return _page(
+                [{"publication_date": "2026-01-10", "certification_date": "2026-01-15"}],
+                1,
+                1,
+                False,
+            ), {}, 200, None
+        if "/awards/" in url or url.endswith("/transactions/"):
+            return b"{}", {}, 404, "HTTP 404"
+        return b"{}", {}, 404, "HTTP 404"
+
+    return fetch
+
+
+class HistoryFailureRunTests(unittest.TestCase):
+    def _no_date_count(self, mode: str) -> tuple:
+        ledger = FakeLedger()
+        _, clocks = run_federal(ledger, fetch=_history_fetch(mode))
+        missing = [c for c in clocks if c["status"] == "no_date_recorded"]
+        return len(missing), clocks
+
+    def test_failed_histories_do_not_increase_no_date_recorded(self) -> None:
+        baseline, _ = self._no_date_count("ok")
+        self.assertGreater(baseline, 0)
+        for mode in ("all_503", "page2_503", "empty"):
+            count, clocks = self._no_date_count(mode)
+            self.assertEqual(count, baseline, mode)
+            affected = [
+                c
+                for c in clocks
+                if c["entity"] == "Example Agency" and c["period"] == "FY2026-Q1"
+            ]
+            self.assertEqual(len(affected), 1)
+            self.assertIn(affected[0]["status"], ("client_request_failed", "observed"))
+            self.assertIsNone(affected[0]["lag_days"])
+            self.assertNotEqual(affected[0]["status"], "no_date_recorded")
+            self.assertNotIn("No certification_date recorded", affected[0]["detail"])
+
+
+class AgentFileTests(unittest.TestCase):
+    def test_manifest_paths_exist_and_statuses_match_schema(self) -> None:
+        from run_mvp import clock_status_enum, write_agent_manifest, write_llms_txt
+
+        run_id = "test-manifest-paths"
+        run_dir = os.path.join(BASE, "out", "runs", run_id)
+        if os.path.exists(run_dir):
+            shutil.rmtree(run_dir)
+        os.makedirs(run_dir)
+        try:
+            for name in (
+                "records.jsonl",
+                "release_clock.jsonl",
+                "coverage_matrix.json",
+                "ledger.jsonl",
+                "checkpoint.json",
+            ):
+                with open(os.path.join(run_dir, name), "w", encoding="utf-8") as handle:
+                    handle.write("{}\n")
+            coverage = {
+                "jurisdictions": [{"tax_region": "US-FED"}],
+                "total_records": 1,
+                "total_clock_events": 1,
+            }
+            write_agent_manifest(run_dir, run_id, coverage)
+            write_llms_txt(run_dir, run_id, coverage)
+            manifest = json.load(open(os.path.join(run_dir, "agent-manifest.json"), encoding="utf-8"))
+            self.assertEqual(manifest["clock_statuses"], clock_status_enum())
+            self.assertIn("undetermined", manifest["clock_statuses"])
+            self.assertNotIn("merkle_root_sha256", json.dumps(manifest))
+            for rel in list(manifest["feeds"].values()) + list(manifest["schemas"].values()):
+                self.assertTrue(os.path.exists(os.path.join(BASE, rel)), rel)
+            llms = open(os.path.join(run_dir, "llms.txt"), encoding="utf-8").read()
+            for status in clock_status_enum():
+                self.assertIn(status, llms)
+            self.assertIn(f"out/runs/{run_id}/records.jsonl", llms)
+        finally:
+            shutil.rmtree(run_dir)
+
+    def test_empty_or_deleted_agent_files_fail_verification(self) -> None:
+        helper = VerifierAndHistoryTests()
+        root = tempfile.mkdtemp()
+        try:
+            run_dir = helper._build_run(root, "run-agent")
+            self.assertTrue(verify_all(root, run_dir=run_dir)["ok"])
+            for name in ("agent-manifest.json", "llms.txt"):
+                path = os.path.join(run_dir, name)
+                original = open(path, encoding="utf-8").read()
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("")
+                self.assertFalse(verify_all(root, run_dir=run_dir)["ok"], name)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(original)
+                os.remove(path)
+                self.assertFalse(verify_all(root, run_dir=run_dir)["ok"], name)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(original)
+                self.assertTrue(verify_all(root, run_dir=run_dir)["ok"], name)
         finally:
             shutil.rmtree(root)
 

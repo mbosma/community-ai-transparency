@@ -144,21 +144,20 @@ def classify_certification_event(
     history_complete: bool = True,
     history_error: Optional[str] = None,
     collection_complete: bool = True,
+    history_required: bool = False,
 ) -> Tuple[str, Optional[int], str]:
     today = today or today_utc()
     due_dt = parse_iso_date(due_str)
     first_dt = parse_iso_date(first_cert)
     if not collection_complete:
         return "observed", None, "Agency collection is incomplete; lateness is not computed."
+    if history_required and not history_complete:
+        status = "client_request_failed" if history_error else "observed"
+        return status, None, f"Submission history incomplete ({history_error or 'unknown'}); lateness is not computed."
     if first_dt is None:
         if due_dt is not None and today > due_dt:
             return "no_date_recorded", None, "No certification_date recorded in the API response at snapshot time."
         return "observed", None, "No certification_date recorded in the API response at snapshot time."
-    latest_dt = parse_iso_date(latest_cert)
-    would_be_late_on_latest = bool(due_dt and latest_dt and latest_dt > due_dt)
-    if would_be_late_on_latest and not history_complete:
-        status = "client_request_failed" if history_error else "observed"
-        return status, None, f"Submission history incomplete ({history_error or 'unknown'}); lateness is not computed."
     if due_dt and in_weekend_or_holiday_window(due_dt, first_dt):
         return (
             "undetermined",
@@ -217,6 +216,8 @@ def run(
             submission_count = 1 if latest_cert != NR else 0
             history_complete = True
             history_error = None
+            history_required = False
+            listing_cert = latest_cert
             source_url = "https://api.usaspending.gov/api/v2/reporting/agencies/publish_dates/?fiscal_year=2026&limit=10"
             snap_sha = None
             ledger_index = None
@@ -224,14 +225,24 @@ def run(
             due_dt = parse_iso_date(due_str)
             latest_dt = parse_iso_date(latest_cert)
             if collection_complete and due_dt and latest_dt and latest_dt > due_dt:
+                history_required = True
                 history = fetch_submission_history(fetch, ledger, str(toptier), 2026, month)
                 history_complete = bool(history["complete"])
                 history_error = history.get("error")
-                first_pub = history["first_publication_date"]
-                first_cert = history["first_certification_date"]
-                latest_pub = history["latest_publication_date"] if history["latest_publication_date"] != NR else latest_pub
-                latest_cert = history["latest_certification_date"] if history["latest_certification_date"] != NR else latest_cert
-                submission_count = history["submission_count"]
+                if history_complete and (
+                    history["submission_count"] == 0 or history["first_certification_date"] == NR
+                ):
+                    history_complete = False
+                    history_error = history_error or "history has no certification date"
+                if history_complete:
+                    first_pub = history["first_publication_date"]
+                    first_cert = history["first_certification_date"]
+                    latest_pub = history["latest_publication_date"] if history["latest_publication_date"] != NR else latest_pub
+                    latest_cert = history["latest_certification_date"] if history["latest_certification_date"] != NR else latest_cert
+                    submission_count = history["submission_count"]
+                else:
+                    first_cert = listing_cert
+                    latest_cert = listing_cert
                 source_url = (
                     f"https://api.usaspending.gov/api/v2/reporting/agencies/"
                     f"{toptier}/2026/{month}/submission_history/?limit=50"
@@ -244,6 +255,7 @@ def run(
                 history_complete=history_complete,
                 history_error=history_error,
                 collection_complete=collection_complete,
+                history_required=history_required,
             )
             # Snapshot identity is filled after the loop from the first page if needed.
             clocks.append(

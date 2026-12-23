@@ -11,7 +11,8 @@ clock events, then write machine-readable outputs for local verification.
 3. Records and clock events are written as JSONL and checked against the
    schemas in `schemas/`.
 4. `verify.py` recomputes snapshot hashes, chain links, derived-feed hashes,
-   row counts, ledger pointers, clock invariants, and the Merkle root.
+   row counts, ledger pointers, clock invariants, agent-manifest and llms.txt
+   hashes, and the Merkle root.
 
 Verification detects edits relative to a retained checkpoint. It does not
 prove when a government published something. Someone who rewrites every local
@@ -29,7 +30,8 @@ stored only as server metadata and is not used for lateness. Gateway bulk-file
 rows are not marked `late` or `on_time`. A missing certification date after the
 due date is `no_date_recorded`. A failed client request is
 `client_request_failed`. An incomplete paginated collection does not emit
-`late` or `on_time` rows.
+`late` or `on_time` rows. A failed or empty submission-history response is
+`client_request_failed` or `observed`, not `no_date_recorded`.
 
 Each run is written to its own directory under `out/runs/` and is finalized
 only after the checkpoint is written. Earlier runs are kept.

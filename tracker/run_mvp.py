@@ -116,12 +116,32 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
     }
 
 
-def write_agent_manifest(out_dir: str, checkpoint: Dict[str, Any], coverage: Dict[str, Any]) -> None:
+def clock_status_enum() -> List[str]:
+    schema_path = os.path.join(BASE, "schemas", "clock_event.schema.json")
+    schema = json.load(open(schema_path, "r", encoding="utf-8"))
+    return list(schema["properties"]["status"]["enum"])
+
+
+def run_feed_paths(run_id: str) -> Dict[str, str]:
+    prefix = f"out/runs/{run_id}"
+    return {
+        "records_jsonl": f"{prefix}/records.jsonl",
+        "release_clock_jsonl": f"{prefix}/release_clock.jsonl",
+        "coverage_matrix_json": f"{prefix}/coverage_matrix.json",
+        "ledger_jsonl": f"{prefix}/ledger.jsonl",
+        "checkpoint_json": f"{prefix}/checkpoint.json",
+        "agent_manifest_json": f"{prefix}/agent-manifest.json",
+        "llms_txt": f"{prefix}/llms.txt",
+    }
+
+
+def write_agent_manifest(out_dir: str, run_id: str, coverage: Dict[str, Any]) -> None:
+    feeds = run_feed_paths(run_id)
     manifest = {
         "name": "public-ledger-tracker",
         "version": "0.2.0",
         "description": "Agent-first, cryptographically verifiable public-spending project tracker and neutral release-lag clock across US Federal, Indiana (State, Tippecanoe County, West Lafayette), Mexico, and high-impact state/metro slices.",
-        "generated_at": checkpoint["created_at"],
+        "run_id": run_id,
         "neutral_evidence_policy": {
             "rule": "Report only measured dates, lag days, HTTP statuses, TLS outcomes, and missing fields (not_reported). Never assert intent, corruption, fraud, or misconduct in machine-readable records.",
             "verification_command": "python3 verify.py",
@@ -133,20 +153,8 @@ def write_agent_manifest(out_dir: str, checkpoint: Dict[str, Any], coverage: Dic
             "clock_event": "schemas/clock_event.schema.json",
             "ledger_entry": "schemas/ledger_entry.schema.json",
         },
-        "feeds": {
-            "records_jsonl": "out/records.jsonl",
-            "release_clock_jsonl": "out/release_clock.jsonl",
-            "coverage_matrix_json": "out/coverage_matrix.json",
-            "ledger_jsonl": "out/ledger.jsonl",
-            "checkpoint_json": "out/checkpoint.json",
-            "llms_txt": "out/llms.txt",
-        },
-        "verification": {
-            "snapshot_count": checkpoint["snapshot_count"],
-            "ledger_entry_count": checkpoint["ledger_entry_count"],
-            "merkle_root_sha256": checkpoint["merkle_root_sha256"],
-            "ots_ready_digest_sha256": checkpoint["ots_ready_digest_sha256"],
-        },
+        "feeds": feeds,
+        "clock_statuses": clock_status_enum(),
         "jurisdictions_covered": [j["tax_region"] for j in coverage["jurisdictions"]],
     }
     with open(os.path.join(out_dir, "agent-manifest.json"), "w", encoding="utf-8") as f:
@@ -154,7 +162,9 @@ def write_agent_manifest(out_dir: str, checkpoint: Dict[str, Any], coverage: Dic
         f.write("\n")
 
 
-def write_llms_txt(out_dir: str, checkpoint: Dict[str, Any], coverage: Dict[str, Any]) -> None:
+def write_llms_txt(out_dir: str, run_id: str, coverage: Dict[str, Any]) -> None:
+    feeds = run_feed_paths(run_id)
+    statuses = ", ".join(f"'{status}'" for status in clock_status_enum())
     lines = [
         "# Public Ledger Project & Release-Lag Tracker (Agent-First Guide)",
         "",
@@ -162,12 +172,12 @@ def write_llms_txt(out_dir: str, checkpoint: Dict[str, Any], coverage: Dict[str,
         "Machine-readable, hash-chained public-spending records and neutral release-lag measurements across multi-level tax jurisdictions.",
         "",
         "## Quick Start for AI Agents",
-        "- Discovery manifest: out/agent-manifest.json",
-        "- Project and portal records (JSONL): out/records.jsonl (schema: schemas/record.schema.json)",
-        "- Release-lag clock events (JSONL): out/release_clock.jsonl (schema: schemas/clock_event.schema.json)",
-        "- Per-jurisdiction coverage matrix: out/coverage_matrix.json",
-        "- Append-only SHA-256 ledger: out/ledger.jsonl (schema: schemas/ledger_entry.schema.json)",
-        "- Merkle checkpoint: out/checkpoint.json",
+        f"- Discovery manifest: {feeds['agent_manifest_json']}",
+        f"- Project and portal records (JSONL): {feeds['records_jsonl']} (schema: schemas/record.schema.json)",
+        f"- Release-lag clock events (JSONL): {feeds['release_clock_jsonl']} (schema: schemas/clock_event.schema.json)",
+        f"- Per-jurisdiction coverage matrix: {feeds['coverage_matrix_json']}",
+        f"- Append-only SHA-256 ledger: {feeds['ledger_jsonl']} (schema: schemas/ledger_entry.schema.json)",
+        f"- Merkle checkpoint: {feeds['checkpoint_json']}",
         "",
         "## Verification & Query Commands",
         "- Verify every snapshot hash, ledger link, and Merkle root: python3 verify.py",
@@ -177,13 +187,12 @@ def write_llms_txt(out_dir: str, checkpoint: Dict[str, Any], coverage: Dict[str,
         "",
         "## Neutrality & Missing-Data Policy",
         "- Missing source fields are explicitly encoded as 'not_reported'.",
-        "- Statuses ('late', 'on_time', 'no_date_recorded', 'non_machine_readable', 'observed', 'client_request_failed') record measured timing, labels, or this client's request outcome only, never intent.",
+        f"- Statuses ({statuses}) record measured timing, labels, or this client's request outcome only, never intent.",
         "- Every record and clock event cites its source_url, snapshot_sha256, and ledger_index.",
         "",
-        f"## Current Run Snapshot ({checkpoint['created_at']})",
+        f"## Current Run ({run_id})",
         f"- Jurisdictions: {', '.join(j['tax_region'] for j in coverage['jurisdictions'])}",
-        f"- Records: {coverage['total_records']} | Clock events: {coverage['total_clock_events']} | Snapshots: {checkpoint['snapshot_count']}",
-        f"- Merkle root (SHA-256): {checkpoint['merkle_root_sha256']}",
+        f"- Records: {coverage['total_records']} | Clock events: {coverage['total_clock_events']}",
         "",
     ]
     with open(os.path.join(out_dir, "llms.txt"), "w", encoding="utf-8") as f:
@@ -256,11 +265,16 @@ def main() -> int:
     clock_path = os.path.join(out_dir, "release_clock.jsonl")
     coverage_path = os.path.join(out_dir, "coverage_matrix.json")
 
+    write_agent_manifest(out_dir, run_id, coverage)
+    write_llms_txt(out_dir, run_id, coverage)
+
     artifacts = {}
     for name, path, rows in (
         ("records.jsonl", records_path, len(all_records)),
         ("release_clock.jsonl", clock_path, len(all_clocks)),
         ("coverage_matrix.json", coverage_path, None),
+        ("agent-manifest.json", os.path.join(out_dir, "agent-manifest.json"), None),
+        ("llms.txt", os.path.join(out_dir, "llms.txt"), None),
         ("record.schema.json", os.path.join(BASE, "schemas", "record.schema.json"), None),
         ("clock_event.schema.json", os.path.join(BASE, "schemas", "clock_event.schema.json"), None),
         ("ledger_entry.schema.json", os.path.join(BASE, "schemas", "ledger_entry.schema.json"), None),
@@ -272,8 +286,6 @@ def main() -> int:
         previous_checkpoint_sha256=previous_digest,
         run_id=run_id,
     )
-    write_agent_manifest(out_dir, checkpoint, coverage)
-    write_llms_txt(out_dir, checkpoint, coverage)
     with open(os.path.join(out_dir, "COMPLETE"), "w", encoding="utf-8") as f:
         f.write(run_id + "\n")
     with open(os.path.join(BASE, "out", "latest.json"), "w", encoding="utf-8") as f:
