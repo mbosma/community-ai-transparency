@@ -28,8 +28,6 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             resources = pkg.get("resources") or []
             fmt = (resources[0].get("format") or "UNKNOWN").upper() if resources else "NONE"
             res_url = resources[0].get("url") if resources else mx_ckan_url
-            is_stale = age_days is not None and age_days > 180
-
             clocks.append(
                 {
                     "id": f"mx-fed/datos-gob/{pkg.get('name', pkg.get('id', 'pkg'))}",
@@ -40,8 +38,8 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                     "period": "catalog-metadata-freshness",
                     "expected_due_date": NR,
                     "actual_publish_date": mod_dt.isoformat() if mod_dt else NR,
-                    "lag_days": age_days,
-                    "status": "stale_file" if is_stale else "on_time",
+                    "lag_days": None,
+                    "status": "observed",
                     "transparency_accessibility": "api",
                     "machine_readable": True,
                     "http_status": st_mx,

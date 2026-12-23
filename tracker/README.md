@@ -11,8 +11,11 @@ clock events, then write machine-readable outputs for local verification.
    schemas in `schemas/`.
 4. `verify.py` recomputes snapshot hashes, chain links, and the Merkle root.
 
-Missing fields are stored as `not_reported`. Clock statuses record measured
-dates, labels, or this client's request outcome. They do not describe intent.
+Missing fields are stored as `not_reported`. `lag_days` is set only when both
+the expected date and the publish date come from the source. `on_time` is used
+only in that case and only when the lag is zero or negative. A missing
+certification date after the due date is `no_date_recorded`. A failed client
+request is `client_request_failed`.
 
 ## Coverage
 

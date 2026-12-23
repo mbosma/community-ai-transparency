@@ -30,8 +30,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             resources = pkg.get("resources") or []
             fmt = (resources[0].get("format") or "UNKNOWN").upper() if resources else "NONE"
             res_url = resources[0].get("url") if resources else hub_url
-            is_stale = age_days is not None and age_days > 90
-            status = "stale_file" if is_stale else "on_time"
+            status = "observed"
             acc = "bulk_csv" if fmt in ("CSV", "JSON") else "html_table"
 
             clocks.append(
@@ -44,7 +43,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                     "period": "catalog-metadata-freshness",
                     "expected_due_date": NR,
                     "actual_publish_date": mod_dt.isoformat() if mod_dt else NR,
-                    "lag_days": age_days,
+                    "lag_days": None,
                     "status": status,
                     "transparency_accessibility": acc,
                     "machine_readable": fmt in ("CSV", "JSON", "XLSX"),

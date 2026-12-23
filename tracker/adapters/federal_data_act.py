@@ -1,9 +1,46 @@
 """US Federal adapter: USAspending FY2026 DATA Act quarterly certification lag clock + major awards."""
+import datetime as dt
 import json
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import NR, fetch_raw, parse_iso_date
+from adapters.clock_status import status_from_dates
+from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
+
+
+def classify_certification(
+    cert_raw: Any,
+    due_str: str,
+    today: Optional[dt.date] = None,
+    q_label: str = "",
+) -> Tuple[str, Optional[int], str, str]:
+    today = today or today_utc()
+    due_dt = parse_iso_date(due_str)
+    cert_dt = parse_iso_date(cert_raw)
+    if cert_dt is None:
+        actual_str = NR
+        if due_dt is not None and today > due_dt:
+            return (
+                "no_date_recorded",
+                None,
+                actual_str,
+                f"No {q_label} certification_date recorded in the API response at snapshot time.",
+            )
+        return (
+            "observed",
+            None,
+            actual_str,
+            f"No {q_label} certification_date recorded in the API response at snapshot time.",
+        )
+    actual_str = cert_dt.isoformat()
+    status, lag_days = status_from_dates(due_str, actual_str)
+    if status == "late":
+        detail = f"Certified {lag_days} calendar days after published quarterly certification due date ({due_str})."
+    elif status == "on_time":
+        detail = f"Certified on or before quarterly certification due date ({due_str})."
+    else:
+        detail = "Certification date recorded; quarterly due date not reported."
+    return status, lag_days, actual_str, detail
 
 FEATURED_AWARDS = [
     ("ASST_NON_NY-2024-015_069", "Hudson Tunnel Project (FTA grant NY-2024-015)"),
@@ -61,30 +98,12 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
         per_by_month = {int(p["period"]): p for p in ag.get("periods", []) if p.get("period") is not None}
         for q_month, q_label in quarter_map.items():
             due_str = due_by_quarter.get(q_month, NR)
-            due_dt = parse_iso_date(due_str)
             p_info = per_by_month.get(q_month, {})
             sub_dates = p_info.get("submission_dates") or {}
             cert_raw = sub_dates.get("certification_date")
-            cert_dt = parse_iso_date(cert_raw)
-            if cert_dt is None:
-                status = "never_published"
-                lag_days = None
-                actual_str = NR
-                detail = f"No FY2026 {q_label} certification_date recorded on USAspending as of snapshot."
-            elif due_dt is not None:
-                lag_days = (cert_dt - due_dt).days
-                actual_str = cert_dt.isoformat()
-                if lag_days > 0:
-                    status = "late"
-                    detail = f"Certified {lag_days} calendar days after published quarterly certification due date ({due_str})."
-                else:
-                    status = "on_time"
-                    detail = f"Certified on or before quarterly certification due date ({due_str})."
-            else:
-                status = "on_time"
-                lag_days = None
-                actual_str = cert_dt.isoformat()
-                detail = "Certified; quarterly due date not reported."
+            status, lag_days, actual_str, detail = classify_certification(
+                cert_raw, due_str, today=today_utc(), q_label=f"FY2026 {q_label}"
+            )
 
             clocks.append(
                 {

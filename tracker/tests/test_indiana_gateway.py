@@ -56,6 +56,9 @@ class FailingClient:
     def download(self, dataset: str, file_option: str, unit_type: str, year: str) -> Tuple[bytes, Dict[str, str], Optional[int], Optional[str]]:
         return b"", {}, 503, "HTTP 503: Service Unavailable"
 
+    def download_with_retry(self, dataset: str, file_option: str, unit_type: str, year: str) -> Tuple[bytes, Dict[str, str], Optional[int], Optional[str]]:
+        return self.download(dataset, file_option, unit_type, year)
+
 
 def _read(name: str) -> bytes:
     with open(os.path.join(FIXTURES, name), "rb") as handle:
@@ -199,7 +202,8 @@ class EmitAndSchemaTests(unittest.TestCase):
         self.assertEqual(len(unit_clocks), 2)
         for clock in unit_clocks:
             self.assertEqual(validate_clock(clock), [])
-            self.assertIn(clock["status"], ("on_time", "never_published"))
+            self.assertEqual(clock["status"], "observed")
+            self.assertIsNone(clock["lag_days"])
 
 
 class IngestGatewayTests(unittest.TestCase):
@@ -252,7 +256,8 @@ class IngestGatewayTests(unittest.TestCase):
         self.assertTrue(clocks)
         for clock in clocks:
             self.assertEqual(validate_clock(clock), [])
-            self.assertIn(clock["status"], ("client_request_failed", "never_published"))
+            self.assertEqual(clock["status"], "client_request_failed")
+            self.assertIsNone(clock["lag_days"])
             self.assertEqual(clock["http_status"], 503)
 
     def test_malformed_local_file_does_not_raise(self) -> None:

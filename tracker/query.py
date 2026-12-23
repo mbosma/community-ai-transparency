@@ -26,7 +26,7 @@ def query_clock(
 ) -> List[Dict[str, Any]]:
     events = load_jsonl("release_clock.jsonl")
     if late_only:
-        events = [e for e in events if e.get("status") in ("late", "never_published", "stale_file")]
+        events = [e for e in events if e.get("status") == "late"]
     if status:
         events = [e for e in events if e.get("status") == status]
     if jurisdiction:
@@ -95,7 +95,7 @@ def build_summary() -> Dict[str, Any]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Query Public Ledger records and release-lag clock events.")
-    ap.add_argument("--late-only", action="store_true", help="Return only late, never_published, or stale_file clock events.")
+    ap.add_argument("--late-only", action="store_true", help="Return only clock events with status late.")
     ap.add_argument("--jurisdiction", type=str, default=None, help="Filter by tax_region, jurisdiction, or entity substring.")
     ap.add_argument("--status", type=str, default=None, help="Filter clock events by exact status.")
     ap.add_argument("--records", action="store_true", help="Query project/portal records instead of clock events.")

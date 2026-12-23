@@ -69,8 +69,7 @@
       "enum": [
         "on_time",
         "late",
-        "never_published",
-        "stale_file",
+        "no_date_recorded",
         "non_machine_readable",
         "observed",
         "client_request_failed"
@@ -83,7 +82,6 @@
         "bulk_csv",
         "html_table",
         "pdf_only",
-        "blocked_or_broken",
         "client_fetch_failed"
       ]
     },

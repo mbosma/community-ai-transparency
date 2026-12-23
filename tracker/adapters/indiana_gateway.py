@@ -11,12 +11,14 @@ import http.cookiejar
 import os
 import re
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from adapters.clock_status import fetch_failure_reason, status_from_dates
 from adapters.common import BROWSER_UA, NR, parse_iso_date, today_utc
 
 DOWNLOAD_PAGE = "https://gateway.ifionline.org/public/download.aspx"
@@ -258,16 +260,10 @@ def expected_due_date(kind: str, year: int) -> str:
 
 
 def clock_status(due: Optional[dt.date], published: Optional[dt.date], today: dt.date, present: bool) -> Tuple[str, Optional[int]]:
-    if not present:
-        if due and today > due:
-            return "never_published", (today - due).days
-        return "on_time", None
-    if published and due:
-        lag = (published - due).days
-        return ("late" if lag > 0 else "on_time"), lag
-    if due and today > due:
-        return "on_time", None
-    return "on_time", None
+    del today, present
+    due_s = due.isoformat() if due else NR
+    pub_s = published.isoformat() if published else NR
+    return status_from_dates(due_s, pub_s)
 
 
 def _header_lookup(headers: Optional[Dict[str, str]], name: str) -> Optional[str]:
@@ -383,6 +379,28 @@ class GatewayClient:
         self.load_form()
         return raw, headers, status, err
 
+    def download_with_retry(
+        self,
+        dataset: str,
+        file_option: str,
+        unit_type: str,
+        year: str,
+        attempts: int = 3,
+    ) -> Tuple[bytes, Dict[str, str], Optional[int], Optional[str]]:
+        last: Tuple[bytes, Dict[str, str], Optional[int], Optional[str]] = (b"", {}, None, "no attempt")
+        for attempt in range(attempts):
+            raw, headers, status, err = self.download(dataset, file_option, unit_type, year)
+            last = (raw, headers, status, err)
+            reason = fetch_failure_reason(status, err, raw, headers)
+            looks_html = bool(raw) and (raw.lstrip()[:15].lower().startswith(b"<!doctype") or raw.lstrip()[:6].lower().startswith(b"<html"))
+            if reason is None and not looks_html:
+                return last
+            if attempt < attempts - 1:
+                time.sleep(2 ** attempt)
+                self.fields = {}
+                self.load_form()
+        return last
+
 
 def _snapshot_meta(snap: Dict[str, Any]) -> Dict[str, Any]:
     return {
@@ -450,6 +468,9 @@ def emit_from_parsed_file(
     parse_error: Optional[str],
     today: Optional[dt.date] = None,
     last_modified: Optional[str] = None,
+    fetch_error: Optional[str] = None,
+    raw: Optional[bytes] = None,
+    headers: Optional[Dict[str, str]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     today = today or today_utc()
     records: List[Dict[str, Any]] = []
@@ -461,23 +482,25 @@ def emit_from_parsed_file(
     published = parse_http_date(last_modified)
     published_s = published.isoformat() if published else NR
     http_status = snap.get("http_status")
-    file_ok = parse_error is None and http_status in (200, None)
+    fail_reason = fetch_failure_reason(http_status, fetch_error, raw, headers)
+    file_ok = fail_reason is None and parse_error is None
 
     statewide_present = file_ok and len(rows) > 0
     status, lag = clock_status(due, published, today, statewide_present if file_ok else False)
     fail_access = "bulk_csv"
-    if not file_ok:
-        if http_status not in (None, 200):
-            status = "client_request_failed"
-            fail_access = "client_fetch_failed"
-        elif parse_error:
-            status = "non_machine_readable"
-            fail_access = "html_table" if parse_error and "HTML" in parse_error else "bulk_csv"
-        else:
-            status = "never_published"
-            fail_access = "bulk_csv"
-        lag = (today - due).days if due and today > due else None
+    if fail_reason:
+        status = "client_request_failed"
+        lag = None
+        fail_access = "client_fetch_failed"
+    elif not file_ok:
+        status = "non_machine_readable"
+        lag = None
+        fail_access = "html_table" if parse_error and "HTML" in (parse_error or "") else "bulk_csv"
+    elif not statewide_present:
+        status = "observed"
+        lag = None
 
+    detail_error = fail_reason or parse_error or "none"
     clocks.append(
         _clock(
             None,
@@ -493,7 +516,7 @@ def emit_from_parsed_file(
             transparency_accessibility="bulk_csv" if file_ok else fail_access,
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
-                f"HTTP {http_status}; rows {len(rows)}; parse_error {parse_error or 'none'}; "
+                f"HTTP {http_status}; rows {len(rows)}; fetch_or_parse_error {detail_error}; "
                 f"Last-Modified {last_modified or NR}. Public calendar: {HELP_PAGE}."
             ),
         )
@@ -510,15 +533,17 @@ def emit_from_parsed_file(
         present = len(unit_rows) > 0
         unit_status, unit_lag = clock_status(due, published, today, present)
         unit_access = "bulk_csv"
-        if not file_ok:
-            if http_status not in (None, 200):
-                unit_status = "client_request_failed"
-                unit_access = "client_fetch_failed"
-            elif parse_error:
-                unit_status = "non_machine_readable"
-                unit_access = "bulk_csv"
-            else:
-                unit_status = "never_published"
+        if fail_reason:
+            unit_status = "client_request_failed"
+            unit_lag = None
+            unit_access = "client_fetch_failed"
+        elif not file_ok:
+            unit_status = "non_machine_readable"
+            unit_lag = None
+            unit_access = "html_table" if parse_error and "HTML" in (parse_error or "") else "bulk_csv"
+        elif not present:
+            unit_status = "observed"
+            unit_lag = None
         clocks.append(
             _clock(
                 unit,
@@ -535,7 +560,7 @@ def emit_from_parsed_file(
                 detail=(
                     f"County code {unit['county_code']}, unit code {unit['unit_code']}, SBOA id {unit['sboa_id']}: "
                     f"{len(unit_rows)} matching rows in {spec['file_option']} {spec['year']}. "
-                    f"HTTP {http_status}; parse_error {parse_error or 'none'}."
+                    f"HTTP {http_status}; fetch_or_parse_error {detail_error}."
                 ),
             )
         )
@@ -808,16 +833,22 @@ def ingest_gateway(
                 source_url = DOWNLOAD_PAGE
             else:
                 assert live_client is not None
-                raw, headers, status, err = live_client.download(
-                    spec["dataset"], spec["file_option"], spec["unit_type"], spec["year"]
-                )
+                if hasattr(live_client, "download_with_retry"):
+                    raw, headers, status, err = live_client.download_with_retry(
+                        spec["dataset"], spec["file_option"], spec["unit_type"], spec["year"]
+                    )
+                else:
+                    raw, headers, status, err = live_client.download(
+                        spec["dataset"], spec["file_option"], spec["unit_type"], spec["year"]
+                    )
         except Exception as exc:
             raw = str({"error_type": type(exc).__name__, "error": str(exc)}).encode("utf-8")
             status = None
             err = f"{type(exc).__name__}: {exc}"
 
+        fail_reason = fetch_failure_reason(status, err, raw, headers)
         if not raw:
-            raw = (err or "empty gateway payload").encode("utf-8")
+            raw = (err or fail_reason or "empty gateway payload").encode("utf-8")
 
         snap = ledger.record_snapshot(
             f"indiana_gateway_{spec['file_id']}",
@@ -827,14 +858,23 @@ def ingest_gateway(
             headers,
         )
         columns, rows, parse_error = parse_pipe_table(raw)
-        if err and not parse_error:
-            parse_error = err
-        if status not in (200, None) and not parse_error:
-            parse_error = f"HTTP {status}"
+        if fail_reason is None:
+            fail_reason = fetch_failure_reason(status, err, raw, headers)
+        if fail_reason:
+            parse_error = None
+            rows = []
         last_modified = _header_lookup(headers, "Last-Modified")
         try:
             file_records, file_clocks = emit_from_parsed_file(
-                spec, rows, snap, parse_error, today=today, last_modified=last_modified
+                spec,
+                rows,
+                snap,
+                parse_error,
+                today=today,
+                last_modified=last_modified,
+                fetch_error=err or fail_reason,
+                raw=raw,
+                headers=headers,
             )
         except Exception as exc:
             file_records = []

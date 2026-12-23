@@ -220,7 +220,6 @@
         "bulk_csv",
         "html_table",
         "pdf_only",
-        "blocked_or_broken",
         "client_fetch_failed"
       ]
     },
