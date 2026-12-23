@@ -1,0 +1,4 @@
+year|cnty_description|county_cd_fk|budget_unit_type|unit_code|submit_status|unit_name|afr_unit_type|sboa_id|ent_id|ent_description|ent_name|debt_class_code|debt_class_name|debt_description|end_principal_bal|principal_amt_due_1yr|
+2025|Sample Other County|11|3|0407|2|SAMPLE OTHER CITY|2|11-001.00|0||Sample Activities|2|Sample Notes|Sample other note|100.00|10.00|
+2025|Sample County|79|1|0000|2|SAMPLE COUNTY UNIT|1|79-000.00|0||Sample Activities|2|Sample Notes|Sample county hall note|200.00|20.00|
+2025|Sample County|79|3|0302|2|SAMPLE CITY UNIT|2|79-002.00|0||Sample Activities|2|Sample Notes|Sample city park note|300.00|30.00|

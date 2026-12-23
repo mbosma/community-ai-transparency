@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://publicledger.example/schemas/ledger_entry.schema.json",
+  "title": "Public Ledger Hash-Chained Entry",
+  "type": "object",
+  "required": [
+    "index",
+    "prev_hash",
+    "entry_hash",
+    "entry_type",
+    "logged_at",
+    "payload_sha256"
+  ],
+  "properties": {
+    "index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "prev_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "entry_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "entry_type": {
+      "type": "string",
+      "enum": [
+        "snapshot",
+        "artifact",
+        "checkpoint"
+      ]
+    },
+    "logged_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_url": {
+      "type": "string"
+    },
+    "snapshot_path": {
+      "type": "string"
+    },
+    "payload_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "merkle_root": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

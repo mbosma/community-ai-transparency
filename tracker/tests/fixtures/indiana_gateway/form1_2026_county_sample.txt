@@ -1,0 +1,4 @@
+year|cnty_cd|cnty_description|unit_type|unit_code|unit_name|sboa_id|fund_cd|fund_description|department_cd|department_description|expenditure_cat_id|expenditure_cat_description|expenditure_subcat_id|expenditure_subcat_description|item_ref_code|item_description|item_amt|item_amt_pc|item_approved_amt|item_approved_amt_pc|pop2010|
+2026|57|Sample Other County|1|0000|SAMPLE OTHER COUNTY|57-000.00|0101|SAMPLE OPERATING|0001|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|8001|Sample clerk supplies|130.0000|1.0000|130.0000|1.0000|100|
+2026|79|Sample County|1|0000|SAMPLE COUNTY UNIT|79-000.00|0202|SAMPLE BRIDGE FUND|0200|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|8002|SAMPLE SPAN REPAIR|640.0000|1.0000|640.0000|1.0000|100|
+2026|79|Sample County|1|0000|SAMPLE COUNTY UNIT|79-000.00|0101|SAMPLE OPERATING|0200|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|8003|Sample county supplies|150.0000|1.0000|150.0000|1.0000|100|

@@ -1,0 +1,3 @@
+year|cnty_cd|cnty_description|budget_unit_type|unit_code|sboa_id|afr_unit_type|unit_name|ent_id|ent_name|Fund_code|unit_fund_number|fund_name|disburse_class_code|class_name|disburse_code|section|disburse_name|amount|
+2025|11|Sample Other County|1|0000|11-000.00|1|SAMPLE OTHER COUNTY|0|Sample Activities|101000|1000|Sample Other Fund|300|Sample Services|D300|0|Sample service payment|21.43|
+2025|79|Sample County|1|0000|79-000.00|1|SAMPLE COUNTY UNIT|0|Sample Activities|101000|1000|Sample Operating|300|Sample Services|D300|0|Sample service payment|65.87|

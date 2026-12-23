@@ -1,0 +1,4 @@
+year|cnty_cd|cnty_description|unit_type|unit_code|unit_name|sboa_id|fund_cd|fund_description|department_cd|department_description|expenditure_cat_id|expenditure_cat_description|expenditure_subcat_id|expenditure_subcat_description|item_ref_code|item_description|item_amt|item_amt_pc|item_approved_amt|item_approved_amt_pc|pop2010|
+2026|15|Sample Other County|3|0442|SAMPLE OTHER CITY|15-001.00|0303|SAMPLE STREET FUND|0000|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|9001|Sample road study|120.0000|1.0000|120.0000|1.0000|100|
+2026|79|Sample County|3|0302|SAMPLE CITY UNIT|79-002.00|0101|SAMPLE OPERATING|0100|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|9002|Sample city supplies|210.0000|1.0000|210.0000|1.0000|100|
+2026|79|Sample County|3|0302|SAMPLE CITY UNIT|79-002.00|0303|SAMPLE STREET FUND|0100|SAMPLE DEPARTMENT|3|SERVICES AND CHARGES|8|Professional Services|9003|Sample curb repair|320.0000|1.0000|320.0000|1.0000|100|

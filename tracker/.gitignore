@@ -1,0 +1,6 @@
+snapshots/
+out/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
