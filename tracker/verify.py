@@ -9,7 +9,7 @@ import os
 import sys
 from typing import Any, Dict, List, Optional
 
-from adapters.clock_status import clock_invariant_errors
+from adapters.clock_status import clock_invariant_errors, record_read_errors
 from ledger import HashChainedLedger, count_jsonl_rows, sha256_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +160,7 @@ def verify_all(base_dir: str = BASE, run_dir: Optional[str] = None) -> Dict[str,
                     if obj.get("id") in record_ids:
                         errors.append(f"{jlf} line {ln} repeats record id {obj.get('id')}")
                     record_ids.add(obj.get("id"))
+                    errors.extend(record_read_errors(obj))
                 else:
                     clock_count += 1
                     errors.extend(clock_invariant_errors(obj))

@@ -87,7 +87,11 @@
       ]
     },
     "machine_readable": {
-      "type": "boolean"
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True or false when this client read the source. Null when status is client_request_failed, because the source was not read."
     },
     "http_status": {
       "type": [
@@ -114,5 +118,33 @@
       "type": "string",
       "format": "date-time"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "client_request_failed"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "machine_readable": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "machine_readable": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  ]
 }

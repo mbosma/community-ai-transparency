@@ -36,8 +36,14 @@ def validate_record(record: Dict[str, Any], schema: Optional[Dict[str, Any]] = N
     for field, allowed in enums.items():
         if field in record and record[field] not in allowed:
             errors.append(f"{field} {record[field]!r} not in enum")
-    if "machine_readable" in record and not isinstance(record["machine_readable"], bool):
-        errors.append("machine_readable must be boolean")
+    if "machine_readable" in record:
+        failed = record.get("transparency_accessibility") == "client_fetch_failed"
+        value = record["machine_readable"]
+        if failed:
+            if value is not None:
+                errors.append("machine_readable must be null when the source request failed")
+        elif not isinstance(value, bool):
+            errors.append("machine_readable must be boolean")
     sha = record.get("snapshot_sha256")
     if not isinstance(sha, str) or not SHA256_RE.match(sha):
         errors.append("snapshot_sha256 must be 64 lowercase hex chars")
@@ -71,8 +77,14 @@ def validate_clock(event: Dict[str, Any], schema: Optional[Dict[str, Any]] = Non
     for field, allowed in enums.items():
         if field in event and event[field] not in allowed:
             errors.append(f"{field} {event[field]!r} not in enum")
-    if "machine_readable" in event and not isinstance(event["machine_readable"], bool):
-        errors.append("machine_readable must be boolean")
+    if "machine_readable" in event:
+        failed = event.get("status") == "client_request_failed"
+        value = event["machine_readable"]
+        if failed:
+            if value is not None:
+                errors.append("machine_readable must be null when status is client_request_failed")
+        elif not isinstance(value, bool):
+            errors.append("machine_readable must be boolean")
     lag = event.get("lag_days")
     if lag is not None and not isinstance(lag, int):
         errors.append("lag_days must be integer or null")

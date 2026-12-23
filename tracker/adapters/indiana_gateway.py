@@ -545,7 +545,7 @@ def emit_from_parsed_file(
             actual_publish_date=published_s,
             lag_days=lag,
             status=status,
-            machine_readable=bool(file_ok),
+            machine_readable=None if status == "client_request_failed" else bool(file_ok),
             transparency_accessibility="bulk_csv" if file_ok else fail_access,
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
@@ -590,7 +590,7 @@ def emit_from_parsed_file(
                 actual_publish_date=published_s,
                 lag_days=unit_lag,
                 status=unit_status,
-                machine_readable=bool(file_ok),
+                machine_readable=None if unit_status == "client_request_failed" else bool(file_ok),
                 transparency_accessibility=unit_access,
                 detail=(
                     f"County code {unit['county_code']}, unit code {unit['unit_code']}, SBOA id {unit['sboa_id']}: "
@@ -937,7 +937,7 @@ def ingest_gateway(
                     actual_publish_date=NR,
                     lag_days=None,
                     status="client_request_failed",
-                    machine_readable=False,
+                    machine_readable=None,
                     transparency_accessibility="client_fetch_failed",
                     detail=f"Parser error while emitting records: {type(exc).__name__}: {exc}",
                 )
