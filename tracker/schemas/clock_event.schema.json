@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://publicledger.example/schemas/clock_event.schema.json",
+  "title": "Public Ledger Neutral Release-Lag Clock Event",
+  "type": "object",
+  "required": [
+    "id",
+    "entity",
+    "jurisdiction",
+    "jurisdiction_level",
+    "tax_region",
+    "period",
+    "expected_due_date",
+    "actual_publish_date",
+    "lag_days",
+    "status",
+    "transparency_accessibility",
+    "machine_readable",
+    "source_url",
+    "snapshot_sha256",
+    "ledger_index",
+    "observed_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "entity": {
+      "type": "string"
+    },
+    "jurisdiction": {
+      "type": "string"
+    },
+    "jurisdiction_level": {
+      "type": "string",
+      "enum": [
+        "federal",
+        "state",
+        "county",
+        "city",
+        "special_district",
+        "school_district",
+        "international_federal"
+      ]
+    },
+    "tax_region": {
+      "type": "string"
+    },
+    "period": {
+      "type": "string"
+    },
+    "expected_due_date": {
+      "type": "string",
+      "description": "ISO date YYYY-MM-DD or not_reported"
+    },
+    "actual_publish_date": {
+      "type": "string",
+      "description": "ISO date YYYY-MM-DD or not_reported"
+    },
+    "lag_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Measured calendar days after due date (positive = late, 0 or negative = on time, null = not computable)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "on_time",
+        "late",
+        "never_published",
+        "stale_file",
+        "non_machine_readable"
+      ]
+    },
+    "transparency_accessibility": {
+      "type": "string",
+      "enum": [
+        "api",
+        "bulk_csv",
+        "html_table",
+        "pdf_only",
+        "blocked_or_broken"
+      ]
+    },
+    "machine_readable": {
+      "type": "boolean"
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "detail": {
+      "type": "string"
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ledger_index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

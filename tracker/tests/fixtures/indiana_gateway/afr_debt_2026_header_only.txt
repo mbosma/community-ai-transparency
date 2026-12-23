@@ -1,0 +1,2 @@
+year|cnty_description|county_cd_fk|budget_unit_type|unit_code|submit_status|unit_name|afr_unit_type|sboa_id|ent_id|ent_description|ent_name|debt_class_code|debt_class_name|debt_description|end_principal_bal|principal_amt_due_1yr|
+2026|Decatur|16|7|0049|2|LAKE MCCOY CONSERVANCY DISTRICT|28|16-024.00|0||Governmental Activities|10|Notes and Loans Payable - Long Term|Borrowed from Napoleon State Bank to Cover Dam Breach Expenses and Future Dam Mtce Expense due to breach|120000.00|8618.49|

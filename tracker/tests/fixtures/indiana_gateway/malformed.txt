@@ -1,0 +1,2 @@
+this is not a pipe-delimited gateway file
+<html>error</html>

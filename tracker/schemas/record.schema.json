@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://publicledger.example/schemas/record.schema.json",
+  "title": "Public Ledger Project or Award Record (OC4IDS-aligned)",
+  "type": "object",
+  "required": [
+    "id",
+    "schema_version",
+    "record_type",
+    "jurisdiction_level",
+    "jurisdiction_name",
+    "tax_region",
+    "title",
+    "original_budget",
+    "current_cost",
+    "contractors",
+    "completion_deadline",
+    "actual_progress",
+    "transparency_accessibility",
+    "machine_readable",
+    "source_url",
+    "snapshot_sha256",
+    "ledger_index",
+    "observed_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 3
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "oc4ids-aligned/0.2"
+    },
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "capital_project",
+        "federal_award",
+        "contract",
+        "checkbook_feed",
+        "jurisdiction_portal_probe"
+      ]
+    },
+    "jurisdiction_level": {
+      "type": "string",
+      "enum": [
+        "federal",
+        "state",
+        "county",
+        "city",
+        "special_district",
+        "school_district",
+        "international_federal"
+      ]
+    },
+    "jurisdiction_name": {
+      "type": "string"
+    },
+    "tax_region": {
+      "type": "string",
+      "description": "Standardized tax region identifier, e.g. US-FED, US-IN, US-IN-TIPPECANOE, US-IN-WEST-LAFAYETTE, MX-FED"
+    },
+    "title": {
+      "type": "string"
+    },
+    "original_budget": {
+      "oneOf": [
+        {
+          "const": "not_reported"
+        },
+        {
+          "type": "object",
+          "required": [
+            "value",
+            "currency",
+            "basis"
+          ],
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "not_reported"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string"
+            },
+            "basis": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "current_cost": {
+      "oneOf": [
+        {
+          "const": "not_reported"
+        },
+        {
+          "type": "object",
+          "required": [
+            "value",
+            "currency",
+            "basis"
+          ],
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "not_reported"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string"
+            },
+            "basis": {
+              "type": "string"
+            },
+            "outlays_to_date": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "not_reported"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "contractors": {
+      "oneOf": [
+        {
+          "const": "not_reported"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "completion_deadline": {
+      "oneOf": [
+        {
+          "const": "not_reported"
+        },
+        {
+          "type": "object",
+          "required": [
+            "value",
+            "basis"
+          ],
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "basis": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "actual_progress": {
+      "oneOf": [
+        {
+          "const": "not_reported"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "physical_percent": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "not_reported"
+                }
+              ]
+            },
+            "phase": {
+              "type": "string"
+            },
+            "financial_share_spent": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "not_reported"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "transparency_accessibility": {
+      "type": "string",
+      "enum": [
+        "api",
+        "bulk_csv",
+        "html_table",
+        "pdf_only",
+        "blocked_or_broken"
+      ]
+    },
+    "machine_readable": {
+      "type": "boolean"
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ledger_index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

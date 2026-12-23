@@ -1,0 +1,11 @@
+year|cnty_description|county_cd_fk|budget_unit_type|unit_code|submit_status|unit_name|afr_unit_type|sboa_id|ent_id|ent_description|ent_name|debt_class_code|debt_class_name|debt_description|end_principal_bal|principal_amt_due_1yr|
+2025|Adams|01|3|0407|2|DECATUR CIVIL CITY|2|01-001.00|0||Governmental Activities|1|General Obligation Bonds|New City Hall and Police Station|720000.00|190000.00|
+2025|Adams|01|3|0407|2|DECATUR CIVIL CITY|2|01-001.00|35028||SEWAGE|2|Revenue Bonds|Sewage Works Refunding Revenue Bonds of 2019|2000000.00|540000.00|
+2025|Tippecanoe|79|1|0000|2|TIPPECANOE COUNTY|1|79-000.00|0||Governmental Activities|2|Revenue Bonds|Fairgrounds EDIT Bond|11910000.00|1300000.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|0||Governmental Activities|2|Revenue Bonds|2012 WL Economic Development Revenue Bonds (Metro FiberNet Project)|1900000.00|0.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|0||Governmental Activities|2|Revenue Bonds|2015 WL Redevelopment District Tax Increment Revenue Bonds (KCB)|181000.00|8000.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|0||Governmental Activities|2|Revenue Bonds|2015 WL Redevelopment District Tax Increment Revenue Bonds (Levee/Village)|181000.00|8000.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|0||Governmental Activities|2|Revenue Bonds|2015 WL Redevelopment District Tax Increment Revenue Bonds (Sagamore)|181000.00|8000.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|34022|Wastewater, Trash, Fats Oils Grease (FOG)|WASTEWATER|2|Revenue Bonds|Sewage Revenue Bonds 2016 - CSO Phoase 3|31440000.00|0.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|34022|Wastewater, Trash, Fats Oils Grease (FOG)|WASTEWATER|2|Revenue Bonds|Sewage Works Bond Anticipation Notes, Series 2025|8100000.00|0.00|
+2025|Tippecanoe|79|3|0302|2|WEST LAFAYETTE CIVIL CITY|2|79-002.00|34022|Wastewater, Trash, Fats Oils Grease (FOG)|WASTEWATER|2|Revenue Bonds|Sewage Works Refunding Revenue Bond 2017 - Refunded SRF 2006|2275000.00|730000.00|
