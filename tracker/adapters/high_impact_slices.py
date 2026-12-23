@@ -144,9 +144,12 @@ def build_ca_outputs(
     )
 
     newest_storage = None
+    failed_hit = None
     for hit in storage_hits:
         if hit.get("http_status") == 200:
             newest_storage = hit
+        else:
+            failed_hit = hit
     file_snap = storage_snap or pointer_snap
     if newest_storage:
         file_lm = newest_storage.get("last_modified") or NR
@@ -177,7 +180,7 @@ def build_ca_outputs(
                 "observed_at": file_snap["observed_at"],
             }
         )
-    else:
+    elif not failed_hit:
         clocks.append(
             {
                 "id": "us-ca/open-fiscal/newest-storage-file-freshness",
@@ -203,7 +206,43 @@ def build_ca_outputs(
             }
         )
 
-    newest_name = (newest_storage or {}).get("filename") or fname
+    if failed_hit:
+        hit_error = failed_hit.get("error")
+        outcome = request_outcome_text(
+            failed_hit.get("http_status"), hit_error if hit_error and hit_error != NR else None
+        )
+        clocks.append(
+            {
+                "id": "us-ca/open-fiscal/storage-probe",
+                "entity": "California Open FI$Cal Monthly Vendor Transaction Files",
+                "jurisdiction": "California (State)",
+                "jurisdiction_level": "state",
+                "tax_region": "US-CA",
+                "period": str(failed_hit.get("filename") or NR),
+                "expected_due_date": NR,
+                "actual_publish_date": NR,
+                "lag_days": None,
+                "status": "client_request_failed",
+                "transparency_accessibility": "client_fetch_failed",
+                "machine_readable": False,
+                "http_status": failed_hit.get("http_status"),
+                "detail": (
+                    f"Automated request from this client for storage file {failed_hit.get('filename')} {outcome}. "
+                    "Whether this or a later file exists was not determined."
+                ),
+                "source_url": failed_hit.get("url") or CA_FILES_BASE,
+                "snapshot_sha256": file_snap["snapshot_sha256"],
+                "ledger_index": file_snap["ledger_index"],
+                "observed_at": file_snap["observed_at"],
+            }
+        )
+
+    if newest_storage:
+        storage_note = f"Newest storage file observed by HEAD: {newest_storage.get('filename')}. "
+    elif failed_hit:
+        storage_note = "The storage check for later files did not complete. "
+    else:
+        storage_note = "No later storage file was observed by HEAD. "
     records.append(
         {
             "id": "us-ca/open-fiscal-checkbook",
@@ -224,7 +263,7 @@ def build_ca_outputs(
             "notes": (
                 f"Pointer CSV lists {len(rows)} monthly files; newest listed file {fname} "
                 f"({newest.get('FileSize', NR)}), UploadDate {upload_str}. "
-                f"Newest storage file observed by HEAD: {newest_name}. "
+                f"{storage_note}"
                 "Vendor payments only; no project budgets or deadlines."
             ),
             "source_url": CA_POINTER_URL,

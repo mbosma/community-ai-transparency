@@ -39,7 +39,9 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
                 "jurisdiction_name": name,
                 "jurisdiction_level": level,
                 "records_count": 0,
+                "data_records_count": 0,
                 "clock_events_count": 0,
+                "observed_clock_events": 0,
                 "accessibility_modes": set(),
                 "machine_readable_events": 0,
                 "field_reported_counts": {
@@ -60,6 +62,8 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
     for r in records:
         row = ensure(r["tax_region"], r["jurisdiction_name"], r["jurisdiction_level"])
         row["records_count"] += 1
+        if r.get("record_type") != "jurisdiction_portal_probe":
+            row["data_records_count"] += 1
         row["accessibility_modes"].add(r["transparency_accessibility"])
         for field in row["field_reported_counts"]:
             if is_reported(r.get(field)):
@@ -69,8 +73,10 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
         row = ensure(c["tax_region"], c["jurisdiction"], c["jurisdiction_level"])
         row["clock_events_count"] += 1
         row["accessibility_modes"].add(c["transparency_accessibility"])
-        if c.get("machine_readable"):
-            row["machine_readable_events"] += 1
+        if c.get("status") != "client_request_failed":
+            row["observed_clock_events"] += 1
+            if c.get("machine_readable"):
+                row["machine_readable_events"] += 1
         row["clock_status_counts"][c["status"]] += 1
         lag = c.get("lag_days")
         if isinstance(lag, int) and lag > 0:
@@ -82,9 +88,11 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
     for region in sorted(by_region.keys()):
         row = by_region[region]
         rec_n = row["records_count"]
+        data_rec_n = row["data_records_count"]
         clk_n = row["clock_events_count"]
-        field_pct = None if incomplete else {
-            k: round((v / rec_n) * 100, 1) if rec_n > 0 else 0.0
+        obs_clk_n = row["observed_clock_events"]
+        field_pct = None if (incomplete or data_rec_n == 0) else {
+            k: round((v / data_rec_n) * 100, 1)
             for k, v in row["field_reported_counts"].items()
         }
         summary_rows.append(
@@ -95,8 +103,8 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
                 "records_count": rec_n,
                 "clock_events_count": clk_n,
                 "accessibility_modes": sorted(row["accessibility_modes"]),
-                "machine_readable_share_pct": None if incomplete else (
-                    round((row["machine_readable_events"] / clk_n) * 100, 1) if clk_n > 0 else 0.0
+                "machine_readable_share_pct": None if (incomplete or obs_clk_n == 0) else (
+                    round((row["machine_readable_events"] / obs_clk_n) * 100, 1)
                 ),
                 "field_reported_counts": row["field_reported_counts"],
                 "field_reported_pct": field_pct,
@@ -111,6 +119,7 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
         "total_records": len(records),
         "total_clock_events": len(clocks),
         "collection_complete": not incomplete,
+        "all_sources_succeeded": not any(c.get("status") == "client_request_failed" for c in clocks),
         "rankings_suppressed": incomplete,
         "failed_sources": sorted(
             c["id"] for c in clocks if c.get("status") == "client_request_failed" and c.get("id")

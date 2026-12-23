@@ -132,9 +132,16 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "machine_readable": False,
             "http_status": st_gw,
             "detail": (
-                f"Download portal {request_outcome_text(st_gw, err_gw)} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
-                f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
-                "Pipe-delimited AFR, budget, and debt files are retrieved by posting the public download form."
+                (
+                    f"Download portal {request_outcome_text(st_gw, err_gw)} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
+                    f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
+                    "Pipe-delimited AFR, budget, and debt files are retrieved by posting the public download form."
+                )
+                if st_gw == 200
+                else (
+                    f"Automated request from this client to the Gateway download portal {request_outcome_text(st_gw, err_gw)}; "
+                    f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]})."
+                )
             ),
             "source_url": gw_dl_url,
             "snapshot_sha256": gw_snap["snapshot_sha256"],
@@ -168,8 +175,16 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "machine_readable": False,
             "http_status": st_tipp,
             "notes": (
-                f"Automated request from this client {request_outcome_text(st_tipp, err_tipp)} with {len(adid_matches)} archive document links. "
-                "Statewide local filings are also published through Indiana Gateway bulk files."
+                (
+                    f"Automated request from this client {request_outcome_text(st_tipp, err_tipp)} with {len(adid_matches)} archive document links. "
+                    "Statewide local filings are also published through Indiana Gateway bulk files."
+                )
+                if st_tipp == 200
+                else (
+                    f"Automated request from this client {request_outcome_text(st_tipp, err_tipp)}. "
+                    "Archive document links could not be read from this request. "
+                    "Statewide local filings are also published through Indiana Gateway bulk files."
+                )
             ),
             "source_url": tipp_url,
             "snapshot_sha256": tipp_snap["snapshot_sha256"],
@@ -193,8 +208,15 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "machine_readable": False,
             "http_status": st_tipp,
             "detail": (
-                f"Automated request from this client to the Tippecanoe County budget archive {request_outcome_text(st_tipp, err_tipp)} "
-                f"with {len(adid_matches)} archive document links in the response body."
+                (
+                    f"Automated request from this client to the Tippecanoe County budget archive {request_outcome_text(st_tipp, err_tipp)} "
+                    f"with {len(adid_matches)} archive document links in the response body."
+                )
+                if st_tipp == 200
+                else (
+                    f"Automated request from this client to the Tippecanoe County budget archive {request_outcome_text(st_tipp, err_tipp)}. "
+                    "Archive document links could not be read from this request."
+                )
             ),
             "source_url": tipp_url,
             "snapshot_sha256": tipp_snap["snapshot_sha256"],

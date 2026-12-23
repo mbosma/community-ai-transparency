@@ -549,7 +549,8 @@ def emit_from_parsed_file(
             transparency_accessibility="bulk_csv" if file_ok else fail_access,
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
-                f"{'HTTP ' + str(http_status) if http_status is not None else 'request did not complete'}; rows {len(rows)}; fetch_or_parse_error {detail_error}; "
+                f"{'HTTP ' + str(http_status) if http_status is not None else 'request did not complete'}; "
+                f"{f'rows {len(rows)}' if file_ok else 'rows could not be read from this request'}; fetch_or_parse_error {detail_error}; "
                 f"server Last-Modified metadata {last_modified or NR}; "
                 f"expected-month window {month_window}. Public calendar: {HELP_PAGE}."
             ),
@@ -593,15 +594,27 @@ def emit_from_parsed_file(
                 transparency_accessibility=unit_access,
                 detail=(
                     f"County code {unit['county_code']}, unit code {unit['unit_code']}, SBOA id {unit['sboa_id']}: "
-                    f"{len(unit_rows)} matching rows in {spec['file_option']} {spec['year']}. "
+                    f"{f'{len(unit_rows)} matching rows' if file_ok else 'Matching rows could not be read from this request'} in {spec['file_option']} {spec['year']}. "
                     f"{'HTTP ' + str(http_status) if http_status is not None else 'request did not complete'}; fetch_or_parse_error {detail_error}."
                 ),
             )
         )
         if not present:
             continue
-        records.extend(_records_for_unit(spec, unit, unit_rows, snap))
+        records.extend(_with_unique_ids(_records_for_unit(spec, unit, unit_rows, snap)))
     return records, clocks
+
+
+def _with_unique_ids(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Suffix repeated ids so two different source lines never share one id."""
+    seen = set()
+    for record in records:
+        base_id, n = record["id"], 1
+        while record["id"] in seen:
+            n += 1
+            record["id"] = f"{base_id}-{n}"
+        seen.add(record["id"])
+    return records
 
 
 def _records_for_unit(
@@ -684,16 +697,17 @@ def _records_for_unit(
             item = row.get("item_description") or row.get("item_ref_code") or "line"
             approved = parse_amount(row.get("item_approved_amt"))
             rec_type = "checkbook_feed"
+            department = row.get("department_description") or "department not reported"
             records.append(
                 _base_record(
                     unit,
                     snap,
                     id=(
                         f"{prefix}/gateway/budget-form1-{year}/"
-                        f"{slug(row.get('fund_cd') or 'fund')}-{slug(row.get('item_ref_code') or item)}-{slug(item)}"
+                        f"{slug(row.get('fund_cd') or 'fund')}-{slug(department)}-{slug(row.get('item_ref_code') or item)}-{slug(item)}"
                     ),
                     record_type=rec_type,
-                    title=f"{unit['unit_name']} {year}: {item}",
+                    title=f"{unit['unit_name']} {year}: {department} / {item}",
                     current_budget=money(approved, f"Form 1 item_approved_amt, fiscal year {year}"),
                     notes=(
                         f"Fund {row.get('fund_cd')} {row.get('fund_description')}; "

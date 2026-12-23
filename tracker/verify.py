@@ -139,6 +139,7 @@ def verify_all(base_dir: str = BASE, run_dir: Optional[str] = None) -> Dict[str,
                 errors.append(f"Row count mismatch for {name}: file has {actual_rows}, checkpoint has {meta.get('row_count')}")
 
     record_count = 0
+    record_ids = set()
     clock_count = 0
     for jlf in ("records.jsonl", "release_clock.jsonl"):
         p = os.path.join(out_dir, jlf)
@@ -156,6 +157,9 @@ def verify_all(base_dir: str = BASE, run_dir: Optional[str] = None) -> Dict[str,
                     continue
                 if jlf == "records.jsonl":
                     record_count += 1
+                    if obj.get("id") in record_ids:
+                        errors.append(f"{jlf} line {ln} repeats record id {obj.get('id')}")
+                    record_ids.add(obj.get("id"))
                 else:
                     clock_count += 1
                     errors.extend(clock_invariant_errors(obj))

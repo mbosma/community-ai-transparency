@@ -86,7 +86,7 @@ def clock_invariant_errors(event: Dict[str, Any]) -> list:
         and latest_ok
         and compute_lag_days(event.get("expected_due_date"), event.get("latest_certification_date")) is not None
         and compute_lag_days(event.get("expected_due_date"), event.get("latest_certification_date")) <= 0
-        and event.get("collection_complete") is not False
+        and event.get("collection_complete") is True
     )
     if status == "on_time" and not listing_on_time and not (due_ok and pub_ok and isinstance(lag, int) and lag <= 0):
         errors.append(f"{event.get('id')}: on_time without both dates and lag_days <= 0")

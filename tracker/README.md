@@ -36,7 +36,11 @@ due date is `no_date_recorded`. A failed client request is
 `late` or `on_time` rows. A failed or empty submission-history response is
 `client_request_failed` or `observed`, not `no_date_recorded`.
 A source that could not be read is kept as a `client_request_failed` row,
-which describes our request and not the source.
+which describes our request and not the source, and is excluded from
+`machine_readable_share_pct`. Portal-probe records are excluded from
+`field_reported_pct`. In `coverage_matrix.json`, `collection_complete`
+reports whether paginated federal collection completed; `failed_sources` and
+`all_sources_succeeded` report per-source request failures.
 
 Each run is written to its own directory under `out/runs/` and is finalized
 only after the checkpoint is written. Earlier runs are kept.

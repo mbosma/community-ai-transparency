@@ -929,6 +929,159 @@ class FailedSourceVisibilityTests(unittest.TestCase):
         )
         self.assertFalse(coverage["collection_complete"])
 
+    def _federal(self, periods=200, page2=None, transactions=200):
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            bad = b'{"error":"unavailable"}'
+            if "submission_periods" in url:
+                return (json.dumps(_periods_payload()).encode(), {}, 200, None) if periods == 200 else (bad, {}, periods, "HTTP 500")
+            if "publish_dates" in url:
+                agency = [_agency("901", "Example Agency", "2026-02-10T15:00:00+00:00")]
+                if page2 is None:
+                    return _page(agency, 1, 1, False), {}, 200, None
+                if "page=1" in url:
+                    return _page(agency, 1, 2, True), {}, 200, None
+                return bad, {}, page2, "HTTP 503"
+            if "/awards/" in url:
+                return b'{"total_obligation": 5}', {}, 200, None
+            if url.endswith("/transactions/"):
+                return (b'{"results":[]}', {}, 200, None) if transactions == 200 else (bad, {}, transactions, "HTTP 500")
+            return b"{}", {}, 404, "HTTP 404"
+
+        return run_federal(FakeLedger(), fetch=fetch)
+
+    def test_partial_federal_failures_leave_failed_rows(self) -> None:
+        cases = (
+            (dict(periods=500), "us-fed/data-act/submission-periods", 1),
+            (dict(page2=503), "us-fed/data-act/publish-dates-listing", 1),
+            (dict(transactions=500), "/transactions-probe", 2),
+        )
+        for kwargs, id_part, expected in cases:
+            records, clocks = self._federal(**kwargs)
+            rows = [c for c in clocks if c["id"].endswith(id_part)]
+            self.assertEqual(len(rows), expected, id_part)
+            for row in rows:
+                self._assert_failed_row(row)
+            if "transactions" in kwargs:
+                self.assertEqual(len(records), 2)
+                for record in records:
+                    self.assertNotIn("0 transactions", record["notes"])
+                    self.assertEqual(record["initial_award_obligation"], "not_reported")
+            else:
+                self.assertFalse([c for c in clocks if c["status"] in ("late", "on_time")])
+        records, clocks = self._federal()
+        self.assertFalse([c for c in clocks if c["status"] == "client_request_failed"])
+        self.assertIn("0 transactions", records[0]["notes"])
+
+    def test_failed_indiana_pages_make_no_content_claims(self) -> None:
+        from unittest import mock
+
+        from adapters.indiana_stack import run as run_indiana
+
+        for status, error in ((None, "timed out"), (403, "HTTP 403"), (500, "HTTP 500")):
+            def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+                return b"", {}, status, error
+
+            with mock.patch("adapters.indiana_stack.ingest_gateway", return_value=([], [])):
+                records, clocks = run_indiana(FakeLedger(), fetch=fetch)
+            text = json.dumps([records, clocks])
+            self.assertNotIn("0 archive document links", text)
+            self.assertNotIn("2026 option present", text)
+            self.assertNotIn("is an ASP.NET WebForms page", text)
+            for clock in clocks:
+                self._assert_failed_row(clock)
+
+    def test_unread_gateway_file_makes_no_row_count_claims(self) -> None:
+        spec = {
+            "file_id": "budget_form4b_2026_all",
+            "dataset": "Budget Data",
+            "file_option": "Budget Estimate - Financial Statement - Tax Rate (Form 4B)",
+            "unit_type": "All",
+            "year": "2026",
+            "kind": "budget_form4b",
+        }
+        cases = (
+            (None, "timed out", None, "client_request_failed"),
+            (503, "HTTP 503", None, "client_request_failed"),
+            (200, None, "HTML page returned", "non_machine_readable"),
+        )
+        for http_status, fetch_error, parse_error, expected in cases:
+            snap = FakeLedger().record_snapshot("x", b"", "https://gateway.ifionline.org/", http_status)
+            records, clocks = emit_from_parsed_file(
+                spec, [], snap, parse_error=parse_error, fetch_error=fetch_error
+            )
+            self.assertEqual(records, [])
+            self.assertEqual(len(clocks), 3)
+            for clock in clocks:
+                self.assertEqual(clock["status"], expected)
+                self.assertNotIn("0 matching rows", clock["detail"])
+                self.assertNotIn("rows 0", clock["detail"])
+                self.assertIn("could not be read from this request", clock["detail"])
+
+    def test_form1_lines_from_two_departments_stay_distinct(self) -> None:
+        from adapters.indiana_gateway import UNITS, _records_for_unit, _with_unique_ids
+
+        unit = UNITS["tippecanoe_county"]
+        snap = FakeLedger().record_snapshot("x", b"x", "https://gateway.ifionline.org/", 200)
+        line = {"fund_cd": "0101", "fund_description": "SAMPLE", "item_ref_code": "1110", "item_description": "FULL TIME"}
+        rows = [
+            dict(line, department_description="DEPARTMENT A", item_approved_amt="200"),
+            dict(line, department_description="DEPARTMENT B", item_approved_amt="100"),
+            dict(line, department_description="DEPARTMENT B", item_approved_amt="50"),
+        ]
+        records = _with_unique_ids(_records_for_unit({"kind": "budget_form1", "year": "2026"}, unit, rows, snap))
+        self.assertEqual(len({r["id"] for r in records}), 4)
+        self.assertIn("DEPARTMENT A", records[1]["title"])
+        self.assertIn("DEPARTMENT B", records[2]["title"])
+
+    def test_failed_california_storage_check_is_not_an_absence(self) -> None:
+        from adapters.high_impact_slices import build_ca_outputs
+
+        rows = [{"FileName": "Vendor_FY25P11.csv", "UploadDate": "2026-08-01"}]
+        snap = FakeLedger().record_snapshot("ca", b"x", "https://example.invalid/", 200)
+        good = {"filename": "Vendor_FY25P12.csv", "url": "https://example.invalid/a", "http_status": 200}
+        for status, error in ((None, "timed out"), (500, "HTTP 500")):
+            bad = {"filename": "Vendor_FY26P01.csv", "url": "https://example.invalid/b", "http_status": status, "error": error}
+            for hits in ([bad], [good, bad]):
+                records, clocks = build_ca_outputs(rows, snap, {}, hits, snap)
+                self.assertNotIn("No successor file", json.dumps(clocks))
+                failed = [c for c in clocks if c["id"] == "us-ca/open-fiscal/storage-probe"]
+                self.assertEqual(len(failed), 1)
+                self._assert_failed_row(failed[0])
+                self.assertNotIn("observed by HEAD: Vendor_FY25P11.csv", records[0]["notes"])
+        records, clocks = build_ca_outputs(rows, snap, {}, [], snap)
+        self.assertIn("No successor file", json.dumps(clocks))
+        self.assertNotIn("observed by HEAD: Vendor_FY25P11.csv", records[0]["notes"])
+
+    def test_failed_requests_do_not_lower_coverage_scores(self) -> None:
+        from run_mvp import build_coverage_matrix
+
+        def clock(cid, status, readable):
+            return {
+                "id": cid, "tax_region": "T", "jurisdiction": "T", "jurisdiction_level": "city",
+                "transparency_accessibility": "api", "machine_readable": readable, "status": status, "lag_days": None,
+            }
+
+        probe = {
+            "id": "p", "record_type": "jurisdiction_portal_probe", "tax_region": "T", "jurisdiction_name": "T",
+            "jurisdiction_level": "city", "transparency_accessibility": "client_fetch_failed",
+        }
+        failed = clock("f", "client_request_failed", False)
+        only_failed = build_coverage_matrix([probe], [failed])
+        self.assertIsNone(only_failed["jurisdictions"][0]["machine_readable_share_pct"])
+        self.assertIsNone(only_failed["jurisdictions"][0]["field_reported_pct"])
+        self.assertFalse(only_failed["all_sources_succeeded"])
+        mixed = build_coverage_matrix([], [failed, clock("ok", "observed", True)])
+        self.assertEqual(mixed["jurisdictions"][0]["machine_readable_share_pct"], 100.0)
+
+    def test_on_time_without_collection_flag_is_rejected(self) -> None:
+        event = {
+            "id": "example/on-time", "event_type": "certification", "expected_due_date": "2026-02-18",
+            "actual_publish_date": "not_reported", "first_certification_date": "not_reported",
+            "latest_certification_date": "2026-02-10", "lag_days": None, "status": "on_time",
+        }
+        self.assertTrue(clock_invariant_errors(event))
+        self.assertTrue(clock_invariant_errors(dict(event, collection_complete=None)))
+
 
 if __name__ == "__main__":
     unittest.main()

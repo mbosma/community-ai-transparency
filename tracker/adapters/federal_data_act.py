@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ledger import HashChainedLedger
 from adapters.clock_status import status_from_dates
-from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_raw, parse_iso_date, request_outcome_text, today_utc
 from adapters.federal_calendar import in_weekend_or_holiday_window
 
 FEATURED_AWARDS = [
@@ -296,11 +296,41 @@ def run(
     today = today_utc()
 
     sp_url = "https://api.usaspending.gov/api/v2/references/submission_periods/"
-    raw_sp, hdr_sp, st_sp, _ = fetch(sp_url, timeout=45)
-    ledger.record_snapshot("usaspending_submission_periods", raw_sp, sp_url, st_sp, hdr_sp)
+    raw_sp, hdr_sp, st_sp, err_sp = fetch(sp_url, timeout=45)
+    sp_snap = ledger.record_snapshot("usaspending_submission_periods", raw_sp, sp_url, st_sp, hdr_sp)
     due_by_quarter: Dict[int, str] = {}
+    sp_ok = False
     if st_sp == 200:
-        due_by_quarter = due_dates_from_periods(json.loads(raw_sp), 2026)
+        try:
+            due_by_quarter = due_dates_from_periods(json.loads(raw_sp), 2026)
+            sp_ok = True
+        except Exception as exc:
+            err_sp = f"invalid JSON: {exc}"
+    if not sp_ok:
+        clocks.append(
+            {
+                "id": "us-fed/data-act/submission-periods",
+                "entity": "Federal DATA Act submission periods schedule",
+                "jurisdiction": "United States (Federal)",
+                "jurisdiction_level": "federal",
+                "tax_region": "US-FED",
+                "period": "FY2026",
+                "event_type": "schedule",
+                "expected_due_date": NR,
+                "actual_publish_date": NR,
+                "lag_days": None,
+                "status": "client_request_failed",
+                "transparency_accessibility": "client_fetch_failed",
+                "machine_readable": False,
+                "http_status": st_sp,
+                "collection_complete": False,
+                "detail": f"Automated request from this client for submission periods {request_outcome_text(st_sp, err_sp)}.",
+                "source_url": sp_url,
+                "snapshot_sha256": sp_snap["snapshot_sha256"],
+                "ledger_index": sp_snap["ledger_index"],
+                "observed_at": sp_snap["observed_at"],
+            }
+        )
 
     collected = collect_paginated(
         fetch,
@@ -308,10 +338,15 @@ def run(
         ledger,
         "usaspending_fy2026_publish_dates",
     )
-    collection_complete = bool(collected["complete"] and st_sp == 200)
+    collection_complete = bool(collected["complete"] and sp_ok)
 
-    if not collected["results"]:
+    if not collected["complete"] or not collected["results"]:
         failed_snap = collected.get("last_snapshot") or {}
+        listing_detail = (
+            "Automated request from this client for the agency publish-dates listing did not return any agencies."
+            if not collected["results"]
+            else f"Automated request from this client for the agency publish-dates listing was incomplete ({collected.get('error') or 'pagination stopped'})."
+        )
         clocks.append(
             {
                 "id": "us-fed/data-act/publish-dates-listing",
@@ -329,7 +364,7 @@ def run(
                 "machine_readable": False,
                 "http_status": failed_snap.get("http_status"),
                 "collection_complete": False,
-                "detail": "Automated request from this client for the agency publish-dates listing did not return any agencies.",
+                "detail": listing_detail,
                 "source_url": failed_snap.get("source_url") or (
                     "https://api.usaspending.gov/api/v2/reporting/agencies/publish_dates/?fiscal_year=2026&limit=10&page=1"
                 ),
@@ -457,7 +492,7 @@ def run(
         raw_a, hdr_a, st_a, _ = fetch(a_url, timeout=45)
         a_snap = ledger.record_snapshot(f"usaspending_award_{award_id}", raw_a, a_url, st_a, hdr_a)
         t_url = "https://api.usaspending.gov/api/v2/transactions/"
-        raw_t, hdr_t, st_t, _ = fetch(
+        raw_t, hdr_t, st_t, err_t = fetch(
             t_url,
             body={"award_id": award_id, "limit": 100, "page": 1, "sort": "action_date", "order": "asc"},
             timeout=45,
@@ -489,8 +524,44 @@ def run(
             )
             continue
         aw = json.loads(raw_a)
-        tx = sorted(json.loads(raw_t).get("results", []), key=lambda x: x.get("action_date") or "") if st_t == 200 else []
-        initial_ob = tx[0].get("federal_action_obligation", NR) if tx else NR
+        tx_ok = False
+        tx = []
+        if st_t == 200:
+            try:
+                tx = sorted(json.loads(raw_t).get("results", []), key=lambda x: x.get("action_date") or "")
+                tx_ok = True
+            except Exception as exc:
+                err_t = f"invalid JSON: {exc}"
+        if not tx_ok:
+            clocks.append(
+                {
+                    "id": f"us-fed/award/{award_id}/transactions-probe",
+                    "entity": f"{label} transactions",
+                    "jurisdiction": "United States (Federal)",
+                    "jurisdiction_level": "federal",
+                    "tax_region": "US-FED",
+                    "period": "award-transactions-probe",
+                    "event_type": "award_probe",
+                    "expected_due_date": NR,
+                    "actual_publish_date": NR,
+                    "lag_days": None,
+                    "status": "client_request_failed",
+                    "transparency_accessibility": "client_fetch_failed",
+                    "machine_readable": False,
+                    "http_status": st_t,
+                    "detail": f"Automated request from this client for award transactions {request_outcome_text(st_t, err_t)}.",
+                    "source_url": t_url,
+                    "snapshot_sha256": t_snap["snapshot_sha256"],
+                    "ledger_index": t_snap["ledger_index"],
+                    "observed_at": t_snap["observed_at"],
+                }
+            )
+        tx_summary = (
+            f"{len(tx)} transactions"
+            if tx_ok
+            else f"transactions request {request_outcome_text(st_t, err_t)}"
+        )
+        initial_ob = tx[0].get("federal_action_obligation", NR) if tx_ok and tx else NR
         total_ob = aw.get("total_obligation", NR)
         total_outlay = aw.get("total_outlay", NR)
         pop = aw.get("period_of_performance") or {}
@@ -522,7 +593,7 @@ def run(
                 "machine_readable": True,
                 "http_status": st_a,
                 "notes": (
-                    f"Award-level record ({len(tx)} transactions; tx snapshot {t_snap['snapshot_sha256'][:12]}). "
+                    f"Award-level record ({tx_summary}; tx snapshot {t_snap['snapshot_sha256'][:12]}). "
                     "Physical progress is not reported in USAspending."
                 ),
                 "source_url": a_url,
