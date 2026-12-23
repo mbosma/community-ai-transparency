@@ -134,7 +134,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "detail": (
                 (
                     f"Download portal {request_outcome_text(st_gw, err_gw)} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
-                    f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
+                    f"a separate request for /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
                     "Pipe-delimited AFR, budget, and debt files are retrieved by posting the public download form."
                 )
                 if st_gw == 200

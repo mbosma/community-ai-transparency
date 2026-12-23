@@ -16,6 +16,7 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
 from adapters.clock_status import clock_invariant_errors, record_read_errors  # noqa: E402
+from adapters.federal_data_act import run as run_federal  # noqa: E402
 from adapters.indiana_gateway import emit_from_parsed_file  # noqa: E402
 from adapters.indiana_stack import run as run_indiana  # noqa: E402
 from ledger import HashChainedLedger  # noqa: E402
@@ -205,7 +206,7 @@ class FailedReadAdapterTests(unittest.TestCase):
         self.assertIn("/public/api.aspx", gateway[0]["detail"])
         self.assertEqual(validate_clock(gateway[0]), [])
 
-    def test_read_gateway_page_may_describe_the_api_link(self) -> None:
+    def test_read_gateway_page_does_not_call_api_linked(self) -> None:
         def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
             if "hub.mph.in.gov" in url:
                 payload = {"result": {"results": []}}
@@ -227,7 +228,77 @@ class FailedReadAdapterTests(unittest.TestCase):
         gateway = [c for c in clocks if c["id"] == "us-in/gateway/local-gov-filings"][0]
         self.assertEqual(gateway["status"], "observed")
         self.assertIs(gateway["machine_readable"], False)
-        self.assertIn("linked /public/api.aspx", gateway["detail"])
+        self.assertNotIn("linked", gateway["detail"])
+        self.assertIn("a separate request for /public/api.aspx returned HTTP 200", gateway["detail"])
+
+    def _federal_clocks(self, listing, award=(b"{}", 200, None)):
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                payload = {
+                    "available_periods": [
+                        {
+                            "submission_fiscal_year": 2026,
+                            "is_quarter": True,
+                            "submission_fiscal_quarter": 1,
+                            "certification_due_date": "2026-02-17",
+                        }
+                    ]
+                }
+                return json.dumps(payload).encode("utf-8"), {}, 200, None
+            if "publish_dates" in url:
+                raw, status, error = listing(url)
+                return raw, {}, status, error
+            if "/awards/" in url:
+                return award[0], {}, award[1], award[2]
+            return json.dumps({"results": []}).encode("utf-8"), {}, 200, None
+
+        _, clocks = run_federal(FakeLedger(), fetch=fetch)
+        for clock in clocks:
+            self.assertEqual(clock_invariant_errors(clock), [], clock["id"])
+        return clocks
+
+    def test_failed_federal_requests_state_the_request_outcome(self) -> None:
+        for status, error, phrase in (
+            (None, "timed out", "did not complete (timed out)"),
+            (500, "HTTP 500", "returned HTTP 500"),
+        ):
+            clocks = self._federal_clocks(lambda url: (b"", status, error), award=(b"", status, error))
+            listing = [c for c in clocks if c["id"] == "us-fed/data-act/publish-dates-listing"][0]
+            probes = [c for c in clocks if c["id"].endswith("/probe")]
+            self.assertTrue(probes)
+            for row in [listing] + probes:
+                self.assertEqual(row["status"], "client_request_failed")
+                self.assertIsNone(row["machine_readable"])
+                self.assertIn(phrase, row["detail"])
+                self.assertNotIn("did not return", row["detail"])
+
+    def test_empty_federal_listing_is_not_a_failed_request(self) -> None:
+        payload = {"page_metadata": {"page": 1, "total": 0, "hasNext": False}, "results": []}
+        clocks = self._federal_clocks(lambda url: (json.dumps(payload).encode("utf-8"), 200, None))
+        listing = [c for c in clocks if c["id"] == "us-fed/data-act/publish-dates-listing"][0]
+        self.assertEqual(listing["status"], "undetermined")
+        self.assertIs(listing["machine_readable"], True)
+        self.assertIs(listing["collection_complete"], False)
+        self.assertIn("returned HTTP 200 with no agency rows", listing["detail"])
+
+    def test_agency_rows_read_before_a_failed_page_stay_machine_readable(self) -> None:
+        page1 = {
+            "page_metadata": {"page": 1, "total": 2, "hasNext": True},
+            "results": [{"toptier_code": "001", "agency_name": "Example Agency", "periods": []}],
+        }
+
+        def listing(url):
+            if url.endswith("page=1"):
+                return json.dumps(page1).encode("utf-8"), 200, None
+            return b"", None, "timed out"
+
+        clocks = self._federal_clocks(listing)
+        rows = [c for c in clocks if c["id"].startswith("us-fed/data-act/001/")]
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(row["status"], "observed")
+            self.assertIs(row["machine_readable"], True)
+            self.assertIs(row["collection_complete"], False)
 
     def test_unread_gateway_file_has_null_machine_readable(self) -> None:
         spec = {
@@ -472,7 +543,9 @@ class DefaultRunScopeTests(unittest.TestCase):
                 self.assertEqual(clock_invariant_errors(clock), [], clock.get("id"))
         blob = "\n".join(texts)
         for phrase in (
-            "linked /public/api.aspx",
+            "linked",
+            "did not return any agencies",
+            "did not return the award record",
             "0 archive document links",
             "2026 option present",
             "is an ASP.NET WebForms page",

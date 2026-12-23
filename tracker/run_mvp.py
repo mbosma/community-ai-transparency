@@ -248,7 +248,7 @@ def write_agent_manifest(
             "verification_command": "python3 verify.py",
             "query_command": "python3 query.py --summary-json",
         },
-        "update_cadence": "On-demand local run; intended for daily scheduled ingestion with changed-only snapshot storage.",
+        "update_cadence": "On-demand local run with changed-only snapshot storage.",
         "schemas": {
             "record": "schemas/record.schema.json",
             "clock_event": "schemas/clock_event.schema.json",
