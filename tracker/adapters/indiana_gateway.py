@@ -465,8 +465,17 @@ def emit_from_parsed_file(
 
     statewide_present = file_ok and len(rows) > 0
     status, lag = clock_status(due, published, today, statewide_present if file_ok else False)
+    fail_access = "bulk_csv"
     if not file_ok:
-        status = "non_machine_readable" if http_status not in (None, 200) else "never_published"
+        if http_status not in (None, 200):
+            status = "client_request_failed"
+            fail_access = "client_fetch_failed"
+        elif parse_error:
+            status = "non_machine_readable"
+            fail_access = "html_table" if parse_error and "HTML" in parse_error else "bulk_csv"
+        else:
+            status = "never_published"
+            fail_access = "bulk_csv"
         lag = (today - due).days if due and today > due else None
 
     clocks.append(
@@ -479,9 +488,9 @@ def emit_from_parsed_file(
             expected_due_date=due_s,
             actual_publish_date=published_s,
             lag_days=lag,
-            status=status if file_ok else ("non_machine_readable" if parse_error else status),
+            status=status,
             machine_readable=bool(file_ok),
-            transparency_accessibility="bulk_csv" if file_ok else "blocked_or_broken",
+            transparency_accessibility="bulk_csv" if file_ok else fail_access,
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
                 f"HTTP {http_status}; rows {len(rows)}; parse_error {parse_error or 'none'}; "
@@ -500,8 +509,16 @@ def emit_from_parsed_file(
         unit_rows = filter_unit_rows(rows, unit) if file_ok else []
         present = len(unit_rows) > 0
         unit_status, unit_lag = clock_status(due, published, today, present)
+        unit_access = "bulk_csv"
         if not file_ok:
-            unit_status = "non_machine_readable" if parse_error or http_status not in (200, None) else "never_published"
+            if http_status not in (None, 200):
+                unit_status = "client_request_failed"
+                unit_access = "client_fetch_failed"
+            elif parse_error:
+                unit_status = "non_machine_readable"
+                unit_access = "bulk_csv"
+            else:
+                unit_status = "never_published"
         clocks.append(
             _clock(
                 unit,
@@ -514,7 +531,7 @@ def emit_from_parsed_file(
                 lag_days=unit_lag,
                 status=unit_status,
                 machine_readable=bool(file_ok),
-                transparency_accessibility="bulk_csv" if file_ok else "blocked_or_broken",
+                transparency_accessibility=unit_access,
                 detail=(
                     f"County code {unit['county_code']}, unit code {unit['unit_code']}, SBOA id {unit['sboa_id']}: "
                     f"{len(unit_rows)} matching rows in {spec['file_option']} {spec['year']}. "
@@ -831,9 +848,9 @@ def ingest_gateway(
                     expected_due_date=NR,
                     actual_publish_date=NR,
                     lag_days=None,
-                    status="non_machine_readable",
+                    status="client_request_failed",
                     machine_readable=False,
-                    transparency_accessibility="blocked_or_broken",
+                    transparency_accessibility="client_fetch_failed",
                     detail=f"Parser error while emitting records: {type(exc).__name__}: {exc}",
                 )
             ]

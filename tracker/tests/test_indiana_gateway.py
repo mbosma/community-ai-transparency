@@ -252,7 +252,7 @@ class IngestGatewayTests(unittest.TestCase):
         self.assertTrue(clocks)
         for clock in clocks:
             self.assertEqual(validate_clock(clock), [])
-            self.assertIn(clock["status"], ("non_machine_readable", "never_published"))
+            self.assertIn(clock["status"], ("client_request_failed", "never_published"))
             self.assertEqual(clock["http_status"], 503)
 
     def test_malformed_local_file_does_not_raise(self) -> None:

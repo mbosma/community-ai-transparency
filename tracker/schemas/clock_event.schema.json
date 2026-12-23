@@ -71,7 +71,9 @@
         "late",
         "never_published",
         "stale_file",
-        "non_machine_readable"
+        "non_machine_readable",
+        "observed",
+        "client_request_failed"
       ]
     },
     "transparency_accessibility": {
@@ -81,7 +83,8 @@
         "bulk_csv",
         "html_table",
         "pdf_only",
-        "blocked_or_broken"
+        "blocked_or_broken",
+        "client_fetch_failed"
       ]
     },
     "machine_readable": {

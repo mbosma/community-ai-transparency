@@ -61,3 +61,30 @@ def fetch_raw(
     except Exception as exc:
         diag = {"url": url, "error_type": type(exc).__name__, "error": str(exc)}
         return json.dumps(diag, sort_keys=True).encode("utf-8"), {}, None, f"{type(exc).__name__}: {exc}"
+
+
+def fetch_head(
+    url: str,
+    timeout: int = 20,
+    user_agent: str = DEFAULT_UA,
+) -> Tuple[Dict[str, str], Optional[int], Optional[str]]:
+    """HEAD a URL and return (headers, http_status, error_message). Never raises."""
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": user_agent, "Accept": "*/*"})
+    ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            return dict(resp.headers), int(resp.status), None
+    except urllib.error.HTTPError as exc:
+        return dict(exc.headers or {}), int(exc.code), f"HTTP {exc.code}: {exc.reason}"
+    except Exception as exc:
+        return {}, None, f"{type(exc).__name__}: {exc}"
+
+
+def client_fetch_failed(http_status: Optional[int], error_message: Optional[str] = None) -> bool:
+    if http_status is None:
+        return True
+    if http_status != 200:
+        return True
+    if error_message:
+        return True
+    return False
