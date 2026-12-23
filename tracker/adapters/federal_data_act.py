@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ledger import HashChainedLedger
 from adapters.clock_status import status_from_dates
@@ -21,6 +22,53 @@ FetchFn = Callable[..., Tuple[bytes, Dict[str, str], Optional[int], Optional[str
 def _date_only(value: Any) -> Optional[str]:
     parsed = parse_iso_date(str(value) if value else None)
     return parsed.isoformat() if parsed else None
+
+
+def parse_utc_timestamp(value: Any) -> Optional[dt.datetime]:
+    if not value or value == NR:
+        return None
+    text = str(value).strip().replace(" ", "T")
+    if text.endswith("+00"):
+        text += ":00"
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        date_only = parse_iso_date(text)
+        if date_only is None:
+            return None
+        return dt.datetime(date_only.year, date_only.month, date_only.day, tzinfo=dt.timezone.utc)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def eastern_date(timestamp: dt.datetime) -> Optional[dt.date]:
+    try:
+        zone = ZoneInfo("America/New_York")
+    except ZoneInfoNotFoundError:
+        return None
+    return timestamp.astimezone(zone).date()
+
+
+def timezone_sides_disagree(due: Optional[dt.date], cert_raw: Any) -> Optional[bool]:
+    """Return True when UTC and Eastern dates fall on opposite sides of the due date.
+
+    Returns None when the Eastern zone cannot be loaded.
+    """
+    if due is None:
+        return False
+    timestamp = parse_utc_timestamp(cert_raw)
+    if timestamp is None:
+        return False
+    ny_date = eastern_date(timestamp)
+    if ny_date is None:
+        return None
+    utc_date = timestamp.date()
+    utc_after = utc_date > due
+    ny_after = ny_date > due
+    return utc_after != ny_after
 
 
 def select_quarter_period(periods: List[Dict[str, Any]], quarter: int) -> Dict[str, Any]:
@@ -54,6 +102,7 @@ def collect_paginated(
 ) -> Dict[str, Any]:
     pages: List[Dict[str, Any]] = []
     results: List[Dict[str, Any]] = []
+    result_sources: List[Dict[str, Any]] = []
     seen_pages = set()
     expected_total = None
     complete = True
@@ -64,7 +113,7 @@ def collect_paginated(
         url = f"{base_url}&page={page}" if "?" in base_url else f"{base_url}?page={page}"
         raw, headers, status, err = fetch(url, timeout=timeout)
         last_status = status
-        ledger.record_snapshot(f"{snapshot_prefix}_page_{page}", raw, url, status, headers)
+        snap = ledger.record_snapshot(f"{snapshot_prefix}_page_{page}", raw, url, status, headers)
         if status != 200:
             complete = False
             error = err or f"HTTP {status}"
@@ -90,7 +139,9 @@ def collect_paginated(
             error = f"page_metadata.total changed from {expected_total} to {total}"
             break
         pages.append(payload)
-        results.extend(payload.get("results", []))
+        page_results = payload.get("results", [])
+        results.extend(page_results)
+        result_sources.extend([snap] * len(page_results))
         if not meta.get("hasNext"):
             break
         page += 1
@@ -100,6 +151,7 @@ def collect_paginated(
     return {
         "pages": pages,
         "results": results,
+        "result_sources": result_sources,
         "complete": complete,
         "error": error,
         "expected_total": expected_total,
@@ -121,17 +173,25 @@ def fetch_submission_history(
     collected = collect_paginated(fetch, base, ledger, f"usaspending_history_{toptier}_{period}")
     pubs = []
     certs = []
-    for row in collected["results"]:
-        pub = _date_only(row.get("publication_date"))
-        cert = _date_only(row.get("certification_date"))
-        if pub:
-            pubs.append(pub)
-        if cert:
-            certs.append(cert)
-    collected["first_publication_date"] = min(pubs) if pubs else NR
-    collected["latest_publication_date"] = max(pubs) if pubs else NR
-    collected["first_certification_date"] = min(certs) if certs else NR
-    collected["latest_certification_date"] = max(certs) if certs else NR
+    first_cert_source = None
+    first_cert_ts = None
+    for idx, row in enumerate(collected["results"]):
+        pub_ts = parse_utc_timestamp(row.get("publication_date"))
+        cert_ts = parse_utc_timestamp(row.get("certification_date"))
+        if pub_ts:
+            pubs.append(pub_ts)
+        if cert_ts:
+            certs.append(cert_ts)
+            if first_cert_ts is None or cert_ts < first_cert_ts:
+                first_cert_ts = cert_ts
+                sources = collected.get("result_sources") or []
+                first_cert_source = sources[idx] if idx < len(sources) else None
+    collected["first_publication_date"] = min(pubs).date().isoformat() if pubs else NR
+    collected["latest_publication_date"] = max(pubs).date().isoformat() if pubs else NR
+    collected["first_certification_date"] = first_cert_ts.date().isoformat() if first_cert_ts else NR
+    collected["first_certification_timestamp"] = first_cert_ts.isoformat() if first_cert_ts else NR
+    collected["latest_certification_date"] = max(certs).date().isoformat() if certs else NR
+    collected["first_cert_source"] = first_cert_source
     collected["submission_count"] = len(collected["results"])
     return collected
 
@@ -158,6 +218,19 @@ def classify_certification_event(
         if due_dt is not None and today > due_dt:
             return "no_date_recorded", None, "No certification_date recorded in the API response at snapshot time."
         return "observed", None, "No certification_date recorded in the API response at snapshot time."
+    disagree = timezone_sides_disagree(due_dt, first_cert)
+    if disagree is None:
+        return (
+            "undetermined",
+            None,
+            "America/New_York time zone data is unavailable, so the certification date cannot be compared safely.",
+        )
+    if disagree:
+        return (
+            "undetermined",
+            None,
+            "The UTC date and the America/New_York date of the first certification fall on opposite sides of the listed due date; lateness is not determined.",
+        )
     if due_dt and in_weekend_or_holiday_window(due_dt, first_dt):
         return (
             "undetermined",
@@ -200,7 +273,9 @@ def run(
     )
     collection_complete = bool(collected["complete"] and st_sp == 200)
 
-    for ag in collected["results"]:
+    listing_sources = collected.get("result_sources") or []
+    for ag_index, ag in enumerate(collected["results"]):
+        listing_snap = listing_sources[ag_index] if ag_index < len(listing_sources) else {}
         toptier = ag.get("toptier_code", "unknown")
         name = ag.get("agency_name", "Unknown Federal Agency")
         periods = ag.get("periods") or []
@@ -211,17 +286,23 @@ def run(
             sub_dates = p_info.get("submission_dates") or {}
             latest_pub = _date_only(sub_dates.get("publication_date")) or NR
             latest_cert = _date_only(sub_dates.get("certification_date")) or NR
+            listing_cert_raw = sub_dates.get("certification_date") or latest_cert
             first_pub = latest_pub
             first_cert = latest_cert
+            first_cert_for_status = listing_cert_raw
             submission_count = 1 if latest_cert != NR else 0
             history_complete = True
             history_error = None
             history_required = False
             listing_cert = latest_cert
-            source_url = "https://api.usaspending.gov/api/v2/reporting/agencies/publish_dates/?fiscal_year=2026&limit=10"
-            snap_sha = None
-            ledger_index = None
-            observed_at = None
+            row_snap = listing_snap
+            source_url = listing_snap.get("source_url") or (
+                "https://api.usaspending.gov/api/v2/reporting/agencies/publish_dates/?fiscal_year=2026&limit=10"
+            )
+            snap_sha = listing_snap.get("snapshot_sha256")
+            ledger_index = listing_snap.get("ledger_index")
+            observed_at = listing_snap.get("observed_at")
+            row_http_status = listing_snap.get("http_status", collected.get("last_status"))
             due_dt = parse_iso_date(due_str)
             latest_dt = parse_iso_date(latest_cert)
             if collection_complete and due_dt and latest_dt and latest_dt > due_dt:
@@ -237,19 +318,26 @@ def run(
                 if history_complete:
                     first_pub = history["first_publication_date"]
                     first_cert = history["first_certification_date"]
+                    first_cert_for_status = history.get("first_certification_timestamp") or first_cert
                     latest_pub = history["latest_publication_date"] if history["latest_publication_date"] != NR else latest_pub
                     latest_cert = history["latest_certification_date"] if history["latest_certification_date"] != NR else latest_cert
                     submission_count = history["submission_count"]
+                    row_snap = history.get("first_cert_source") or row_snap
                 else:
                     first_cert = listing_cert
+                    first_cert_for_status = listing_cert_raw
                     latest_cert = listing_cert
-                source_url = (
+                source_url = row_snap.get("source_url") or (
                     f"https://api.usaspending.gov/api/v2/reporting/agencies/"
                     f"{toptier}/2026/{month}/submission_history/?limit=50"
                 )
+                snap_sha = row_snap.get("snapshot_sha256")
+                ledger_index = row_snap.get("ledger_index")
+                observed_at = row_snap.get("observed_at")
+                row_http_status = row_snap.get("http_status", row_http_status)
             status, lag_days, detail = classify_certification_event(
                 due_str,
-                first_cert,
+                first_cert_for_status,
                 latest_cert,
                 today=today,
                 history_complete=history_complete,
@@ -278,7 +366,7 @@ def run(
                     "status": status,
                     "transparency_accessibility": "api",
                     "machine_readable": collection_complete,
-                    "http_status": collected.get("last_status"),
+                    "http_status": row_http_status,
                     "collection_complete": collection_complete,
                     "detail": detail,
                     "source_url": source_url,
@@ -288,9 +376,6 @@ def run(
                 }
             )
 
-    # Attach ledger identity from the first successful publish-dates page snapshot.
-    # The ledger records snapshots in order; locate the first publish-dates page.
-    # Callers verify hashes later. Use the most recent matching snapshot via a second pass over files.
     _attach_snapshot_identity(ledger, clocks)
 
     for award_id, label in FEATURED_AWARDS:
@@ -370,6 +455,8 @@ def _attach_snapshot_identity(ledger: HashChainedLedger, clocks: List[Dict[str, 
         if entry is None:
             entry = first_publish
         if not entry:
+            continue
+        if clock.get("snapshot_sha256") and clock.get("ledger_index") is not None:
             continue
         clock["snapshot_sha256"] = entry.get("payload_sha256")
         clock["ledger_index"] = entry.get("index")

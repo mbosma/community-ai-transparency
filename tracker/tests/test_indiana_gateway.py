@@ -91,11 +91,11 @@ class UnitFilterTests(unittest.TestCase):
         tc = filter_unit_rows(rows, UNITS["tippecanoe_county"])
         self.assertTrue(wl)
         self.assertTrue(tc)
-        self.assertTrue(all(r["unit_name"] == "WEST LAFAYETTE CIVIL CITY" for r in wl))
-        self.assertTrue(all(r["unit_name"] == "TIPPECANOE COUNTY" for r in tc))
-        adams = [r for r in rows if r.get("cnty_cd") == "01"]
-        self.assertTrue(adams)
-        self.assertFalse(any(row_matches_unit(r, UNITS["tippecanoe_county"]) for r in adams))
+        self.assertTrue(all(r["unit_name"] == "SAMPLE CITY UNIT" for r in wl))
+        self.assertTrue(all(r["unit_name"] == "SAMPLE COUNTY UNIT" for r in tc))
+        other = [r for r in rows if r.get("cnty_cd") == "11"]
+        self.assertTrue(other)
+        self.assertFalse(any(row_matches_unit(r, UNITS["tippecanoe_county"]) for r in other))
 
     def test_debt_file_uses_county_cd_fk(self) -> None:
         _, rows, err = parse_pipe_table(_read("afr_debt_2025_sample.txt"))
@@ -104,8 +104,8 @@ class UnitFilterTests(unittest.TestCase):
         tc = filter_unit_rows(rows, UNITS["tippecanoe_county"])
         self.assertGreaterEqual(len(wl), 1)
         self.assertEqual(len(tc), 1)
-        self.assertEqual(tc[0]["debt_description"], "Fairgrounds EDIT Bond")
-        self.assertTrue(any("Metro FiberNet" in r["debt_description"] for r in wl))
+        self.assertEqual(tc[0]["debt_description"], "Sample county hall note")
+        self.assertTrue(any("Sample city park note" in r["debt_description"] for r in wl))
 
 
 class EmitAndSchemaTests(unittest.TestCase):
@@ -134,7 +134,7 @@ class EmitAndSchemaTests(unittest.TestCase):
         self.assertTrue(records)
         self.assertTrue(clocks)
         titles = " ".join(r["title"] for r in records)
-        self.assertIn("Police-Salaries-Full Time Reg", titles)
+        self.assertIn("Sample city supplies", titles)
         self.assertTrue(all(r["record_type"] != "capital_project" for r in records))
         self.assertEqual(records[0]["tax_region"], "US-IN-WEST-LAFAYETTE")
         for record in records:
@@ -157,7 +157,7 @@ class EmitAndSchemaTests(unittest.TestCase):
             "local_name": "form1_2026_county_sample.txt",
         }
         records, clocks = emit_from_parsed_file(spec1, form1_rows, self._snap(), None, today=dt.date(2026, 12, 23))
-        self.assertTrue(any("BRIDGES" in r["title"] for r in records))
+        self.assertTrue(any("SAMPLE SPAN REPAIR" in r["title"] for r in records))
         self.assertTrue(all(r["tax_region"] == "US-IN-TIPPECANOE" for r in records))
         for record in records:
             self.assertEqual(validate_record(record), [])
@@ -217,17 +217,17 @@ class IngestGatewayTests(unittest.TestCase):
         wl_general = [
             r
             for r in records
-            if r["tax_region"] == "US-IN-WEST-LAFAYETTE" and "fund 0101 GENERAL" in r["title"]
+            if r["tax_region"] == "US-IN-WEST-LAFAYETTE" and "fund 0101 SAMPLE OPERATING" in r["title"]
         ]
         self.assertTrue(wl_general)
-        self.assertEqual(wl_general[0]["current_budget"]["value"], 22790934.0)
+        self.assertEqual(wl_general[0]["current_budget"]["value"], 4444.0)
         tc_general = [
             r
             for r in records
-            if r["tax_region"] == "US-IN-TIPPECANOE" and "fund 0101 GENERAL" in r["title"]
+            if r["tax_region"] == "US-IN-TIPPECANOE" and "fund 0101 SAMPLE OPERATING" in r["title"]
         ]
         self.assertTrue(tc_general)
-        self.assertEqual(tc_general[0]["current_budget"]["value"], 73572369.0)
+        self.assertEqual(tc_general[0]["current_budget"]["value"], 2222.0)
         for record in records:
             self.assertEqual(validate_record(record), [], record.get("id"))
         for clock in clocks:

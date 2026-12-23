@@ -44,6 +44,9 @@ def federal_holidays(year: int) -> set:
         _nth_weekday(year, 11, 3, 4),
         _observed(dt.date(year, 12, 25)),
     }
+    next_new_year = dt.date(year + 1, 1, 1)
+    if next_new_year.weekday() == 5:
+        days.add(dt.date(year, 12, 31))
     return days
 
 

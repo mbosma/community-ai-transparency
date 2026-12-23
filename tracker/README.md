@@ -45,6 +45,26 @@ only after the checkpoint is written. Earlier runs are kept.
 - California Open FI$Cal pointer and storage-file HEAD checks
 - New York City capital projects and Chicago contracts
 
+## Third-party data and limits
+
+Source data stays subject to the terms of the agencies that publish it and is
+not covered by this repository's AGPL-3.0 or CC BY 4.0 licenses. The Indiana
+Gateway fixtures are synthetic. The California and New York City fixtures are
+small excerpts of public data. This project is not affiliated with or endorsed
+by any government agency.
+
+For federal rows, `late` means the first recorded certification date is after
+the listed certification due date. It does not mean the data was published
+late, and it is not a finding that any law was broken.
+
+City of Chicago data notice: "This site provides applications using data that
+has been modified for use from its original source, www.cityofchicago.org, the
+official website of the City of Chicago. The City of Chicago makes no claims
+as to the content, accuracy, timeliness, or completeness of any of the data
+provided at this site. The data provided at this site is subject to change at
+any time. It is understood that the data provided at this site is being used
+at one's own risk."
+
 ## Indiana Gateway bulk files
 
 Source:

@@ -138,7 +138,7 @@ class FetchFailureTests(unittest.TestCase):
         _assert_clocks(self, clocks)
 
     def test_truncated_body_is_client_failure(self) -> None:
-        raw = b"year|cnty_description|county_cd_fk\n2025|Tippecanoe|79"
+        raw = b"year|cnty_description|county_cd_fk\n2025|Sample County|79"
         reason = fetch_failure_reason(200, None, raw, {"Content-Length": "800"})
         self.assertIn("incomplete body", reason or "")
         records, clocks = self._emit(200, None, raw, headers={"Content-Length": "800"})

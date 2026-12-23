@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append-only SHA-256 hash-chained ledger and Merkle checkpoint builder."""
+"""Per-run SHA-256 hash-chained log and Merkle checkpoint builder."""
 import datetime as dt
 import hashlib
 import json

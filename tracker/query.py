@@ -98,7 +98,10 @@ def build_summary() -> Dict[str, Any]:
                 "period": c["period"],
                 "status": c["status"],
                 "lag_days": c["lag_days"],
-                "actual_publish_date": c["actual_publish_date"],
+                "actual_publish_date": c.get("actual_publish_date", "not_reported"),
+                "event_type": c.get("event_type", "not_reported"),
+                "expected_due_date": c.get("expected_due_date", "not_reported"),
+                "first_certification_date": c.get("first_certification_date", "not_reported"),
             }
             for c in top_late
         ],
@@ -112,7 +115,7 @@ def main() -> int:
     ap.add_argument("--jurisdiction", type=str, default=None, help="Filter by tax_region, jurisdiction, or entity substring.")
     ap.add_argument("--status", type=str, default=None, help="Filter clock events by exact status.")
     ap.add_argument("--records", action="store_true", help="Query project/portal records instead of clock events.")
-    ap.add_argument("--verify", action="store_true", help="Run full cryptographic ledger verification.")
+    ap.add_argument("--verify", action="store_true", help="Verify local snapshot hashes, hash chain, feeds, and checkpoint.")
     ap.add_argument("--summary-json", action="store_true", help="Output compact JSON summary across all jurisdictions.")
     ap.add_argument("--limit", type=int, default=20, help="Max rows to print (default: 20).")
     args = ap.parse_args()

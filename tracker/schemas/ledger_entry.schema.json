@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://publicledger.example/schemas/ledger_entry.schema.json",
-  "title": "Public Ledger Append-Only Hash-Chained Entry",
+  "title": "Public Ledger Hash-Chained Entry",
   "type": "object",
   "required": [
     "index",
@@ -28,6 +28,7 @@
       "type": "string",
       "enum": [
         "snapshot",
+        "artifact",
         "checkpoint"
       ]
     },

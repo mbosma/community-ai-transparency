@@ -18,6 +18,9 @@ This repository uses two licenses:
 The agent-first project tracker and release-lag clock live in [`tracker/`](tracker/).
 See [`tracker/README.md`](tracker/README.md) for run, verify, and query commands.
 
+Third-party source data and data excerpts in `tracker/` are not covered by
+this repository's licenses. See the tracker README.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the

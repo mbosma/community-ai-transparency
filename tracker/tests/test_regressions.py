@@ -15,7 +15,7 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
 from adapters.common import fetch_raw, host_allowed  # noqa: E402
-from adapters.federal_calendar import in_weekend_or_holiday_window  # noqa: E402
+from adapters.federal_calendar import federal_holidays, in_weekend_or_holiday_window, is_non_business_day  # noqa: E402
 from adapters.federal_data_act import (  # noqa: E402
     classify_certification_event,
     collect_paginated,
@@ -552,6 +552,127 @@ class AgentFileTests(unittest.TestCase):
                 self.assertTrue(verify_all(root, run_dir=run_dir)["ok"], name)
         finally:
             shutil.rmtree(root)
+
+
+class SnapshotIdentityTests(unittest.TestCase):
+    def test_listing_rows_resolve_to_the_page_containing_the_agency(self) -> None:
+        root = tempfile.mkdtemp()
+        try:
+            ledger = HashChainedLedger(root, run_dir=os.path.join(root, "run"))
+
+            def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+                if "submission_periods" in url:
+                    payload = {
+                        "available_periods": [
+                            {
+                                "submission_fiscal_year": 2026,
+                                "submission_fiscal_quarter": quarter,
+                                "is_quarter": True,
+                                "certification_due_date": due,
+                            }
+                            for quarter, due in (
+                                (1, "2026-02-18T00:00:00Z"),
+                                (2, "2026-05-16T00:00:00Z"),
+                                (3, "2026-08-15T00:00:00Z"),
+                                (4, "2026-11-17T00:00:00Z"),
+                            )
+                        ]
+                    }
+                    return json.dumps(payload).encode(), {}, 200, None
+                if "publish_dates" in url:
+                    if "page=1" in url:
+                        agency = {
+                            "toptier_code": "901",
+                            "agency_name": "Example Agency One",
+                            "periods": [
+                                {
+                                    "period": 3,
+                                    "quarter": 1,
+                                    "quarterly": True,
+                                    "submission_dates": {
+                                        "publication_date": "2026-02-10T12:00:00+00:00",
+                                        "certification_date": "2026-02-10T12:00:00+00:00",
+                                    },
+                                }
+                            ],
+                        }
+                        return _page([agency], 1, 2, True), {}, 200, None
+                    agency = {
+                        "toptier_code": "902",
+                        "agency_name": "Example Agency Two",
+                        "periods": [
+                            {
+                                "period": 3,
+                                "quarter": 1,
+                                "quarterly": True,
+                                "submission_dates": {
+                                    "publication_date": "2026-02-11T12:00:00+00:00",
+                                    "certification_date": "2026-02-11T12:00:00+00:00",
+                                },
+                            }
+                        ],
+                    }
+                    return _page([agency], 2, 2, False), {}, 200, None
+                if "/awards/" in url or url.endswith("/transactions/"):
+                    return b"{}", {}, 404, "HTTP 404"
+                return b"{}", {}, 404, "HTTP 404"
+
+            _, clocks = run_federal(ledger, fetch=fetch)
+            by_entity = {}
+            for clock in clocks:
+                if clock["period"] == "FY2026-Q1":
+                    by_entity[clock["entity"]] = clock
+            self.assertEqual(set(by_entity), {"Example Agency One", "Example Agency Two"})
+            entries = [json.loads(line) for line in open(ledger.log_path, encoding="utf-8") if line.strip()]
+            by_index = {entry["index"]: entry for entry in entries}
+            for entity, clock in by_entity.items():
+                entry = by_index[clock["ledger_index"]]
+                self.assertEqual(entry["payload_sha256"], clock["snapshot_sha256"])
+                payload = open(os.path.join(root, entry["snapshot_path"]), encoding="utf-8").read()
+                self.assertIn(entity, payload)
+                other = "Example Agency Two" if entity == "Example Agency One" else "Example Agency One"
+                self.assertNotIn(other, payload)
+        finally:
+            shutil.rmtree(root)
+
+
+class TimezoneCertificationTests(unittest.TestCase):
+    def _status(self, due: str, cert: str) -> tuple:
+        return classify_certification_event(due, cert, cert, today=dt.date(2026, 12, 23))
+
+    def test_evening_eastern_filing_on_due_date_is_undetermined(self) -> None:
+        for due, cert in (
+            ("2026-02-18", "2026-02-19T02:00:00+00:00"),
+            ("2026-08-15", "2026-08-16T02:00:00+00:00"),
+        ):
+            status, lag, detail = self._status(due, cert)
+            self.assertEqual(status, "undetermined", cert)
+            self.assertIsNone(lag)
+            self.assertIn("opposite sides", detail)
+
+    def test_clearly_late_and_on_time_in_standard_and_daylight_time(self) -> None:
+        late_cases = (
+            ("2026-02-18", "2026-02-20T18:00:00+00:00"),
+            ("2026-05-16", "2026-05-19T18:00:00+00:00"),
+        )
+        on_time_cases = (
+            ("2026-02-18", "2026-02-18T18:00:00+00:00"),
+            ("2026-05-16", "2026-05-15T18:00:00+00:00"),
+        )
+        for due, cert in late_cases:
+            status, lag, _ = self._status(due, cert)
+            self.assertEqual(status, "late", cert)
+            self.assertGreater(lag, 0)
+        for due, cert in on_time_cases:
+            status, lag, _ = self._status(due, cert)
+            self.assertEqual(status, "on_time", cert)
+            self.assertLessEqual(lag, 0)
+
+
+class CalendarTests(unittest.TestCase):
+    def test_new_years_day_observed_on_prior_december_31(self) -> None:
+        self.assertIn(dt.date(2021, 12, 31), federal_holidays(2021))
+        self.assertTrue(is_non_business_day(dt.date(2021, 12, 31)))
 
 
 if __name__ == "__main__":

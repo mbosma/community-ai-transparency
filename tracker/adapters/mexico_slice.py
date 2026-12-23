@@ -69,8 +69,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "machine_readable": True,
                 "http_status": st_mx,
                 "notes": (
-                    f"CKAN API at www.datos.gob.mx returned {total_count} budget datasets for this client's request "
-                    "using a browser User-Agent string."
+                    f"CKAN API at www.datos.gob.mx returned {total_count} budget datasets for this client's request."
                 ),
                 "source_url": mx_ckan_url,
                 "snapshot_sha256": mx_snap["snapshot_sha256"],
