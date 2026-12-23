@@ -249,6 +249,13 @@ def main() -> int:
         json.dump(coverage, f, indent=2)
         f.write("\n")
 
+    os.rename(partial_dir, final_dir)
+    ledger.relocate_run_dir(final_dir)
+    out_dir = final_dir
+    records_path = os.path.join(out_dir, "records.jsonl")
+    clock_path = os.path.join(out_dir, "release_clock.jsonl")
+    coverage_path = os.path.join(out_dir, "coverage_matrix.json")
+
     artifacts = {}
     for name, path, rows in (
         ("records.jsonl", records_path, len(all_records)),
@@ -269,7 +276,6 @@ def main() -> int:
     write_llms_txt(out_dir, checkpoint, coverage)
     with open(os.path.join(out_dir, "COMPLETE"), "w", encoding="utf-8") as f:
         f.write(run_id + "\n")
-    os.rename(partial_dir, final_dir)
     with open(os.path.join(BASE, "out", "latest.json"), "w", encoding="utf-8") as f:
         json.dump({"run_id": run_id, "previous_checkpoint_sha256": previous_digest}, f, indent=2)
         f.write("\n")

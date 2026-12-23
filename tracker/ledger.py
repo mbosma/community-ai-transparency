@@ -32,6 +32,11 @@ class HashChainedLedger:
         os.makedirs(self.out_dir, exist_ok=True)
         os.makedirs(self.snap_dir, exist_ok=True)
 
+    def relocate_run_dir(self, run_dir: str) -> None:
+        self.out_dir = os.path.abspath(run_dir)
+        self.log_path = os.path.join(self.out_dir, "ledger.jsonl")
+        self.checkpoint_path = os.path.join(self.out_dir, "checkpoint.json")
+
     def reset_run_outputs(self) -> None:
         """Clear only the current run directory. Earlier completed runs are kept."""
         for name in (
