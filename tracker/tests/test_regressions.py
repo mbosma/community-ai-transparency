@@ -884,7 +884,7 @@ class FailedSourceVisibilityTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self._assert_failed_row(rows[0])
         self.assertIn("did not complete", rows[0]["detail"])
-        self.assertFalse(rows[0]["machine_readable"])
+        self.assertIsNone(rows[0]["machine_readable"])
         self.assertEqual(rows[0]["transparency_accessibility"], "client_fetch_failed")
 
     def test_failed_listing_and_award_leave_failed_rows(self) -> None:
@@ -987,8 +987,12 @@ class FailedSourceVisibilityTests(unittest.TestCase):
             self.assertNotIn("0 archive document links", text)
             self.assertNotIn("2026 option present", text)
             self.assertNotIn("is an ASP.NET WebForms page", text)
+            self.assertNotIn("linked", text)
             for clock in clocks:
                 self._assert_failed_row(clock)
+                self.assertIsNone(clock["machine_readable"])
+            for record in records:
+                self.assertIsNone(record["machine_readable"])
 
     def test_unread_gateway_file_makes_no_row_count_claims(self) -> None:
         spec = {

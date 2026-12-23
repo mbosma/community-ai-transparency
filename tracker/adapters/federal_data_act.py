@@ -321,7 +321,7 @@ def run(
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": st_sp,
                 "collection_complete": False,
                 "detail": f"Automated request from this client for submission periods {request_outcome_text(st_sp, err_sp)}.",
@@ -342,11 +342,24 @@ def run(
 
     if not collected["complete"] or not collected["results"]:
         failed_snap = collected.get("last_snapshot") or {}
-        listing_detail = (
-            "Automated request from this client for the agency publish-dates listing did not return any agencies."
-            if not collected["results"]
-            else f"Automated request from this client for the agency publish-dates listing was incomplete ({collected.get('error') or 'pagination stopped'})."
-        )
+        listing_read = bool(collected["complete"])
+        listing_status = collected.get("last_status")
+        listing_error = collected.get("error")
+        if listing_read:
+            listing_detail = (
+                f"The agency publish-dates listing {request_outcome_text(listing_status)} with no agency rows "
+                "in this response. Lateness is not computed."
+            )
+        elif not collected["results"] and listing_status != 200:
+            listing_detail = (
+                "Automated request from this client for the agency publish-dates listing "
+                f"{request_outcome_text(listing_status, listing_error)}."
+            )
+        else:
+            listing_detail = (
+                "Automated request from this client for the agency publish-dates listing was incomplete "
+                f"({listing_error or 'pagination stopped'})."
+            )
         clocks.append(
             {
                 "id": "us-fed/data-act/publish-dates-listing",
@@ -359,9 +372,9 @@ def run(
                 "expected_due_date": NR,
                 "actual_publish_date": NR,
                 "lag_days": None,
-                "status": "client_request_failed",
-                "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "status": "undetermined" if listing_read else "client_request_failed",
+                "transparency_accessibility": "api" if listing_read else "client_fetch_failed",
+                "machine_readable": True if listing_read else None,
                 "http_status": failed_snap.get("http_status"),
                 "collection_complete": False,
                 "detail": listing_detail,
@@ -474,7 +487,7 @@ def run(
                     "lag_days": lag_days,
                     "status": status,
                     "transparency_accessibility": "api",
-                    "machine_readable": collection_complete,
+                    "machine_readable": None if status == "client_request_failed" else True,
                     "http_status": row_http_status,
                     "collection_complete": collection_complete,
                     "detail": detail,
@@ -489,7 +502,7 @@ def run(
 
     for award_id, label in FEATURED_AWARDS:
         a_url = f"https://api.usaspending.gov/api/v2/awards/{award_id}/"
-        raw_a, hdr_a, st_a, _ = fetch(a_url, timeout=45)
+        raw_a, hdr_a, st_a, err_a = fetch(a_url, timeout=45)
         a_snap = ledger.record_snapshot(f"usaspending_award_{award_id}", raw_a, a_url, st_a, hdr_a)
         t_url = "https://api.usaspending.gov/api/v2/transactions/"
         raw_t, hdr_t, st_t, err_t = fetch(
@@ -513,9 +526,9 @@ def run(
                     "lag_days": None,
                     "status": "client_request_failed",
                     "transparency_accessibility": "client_fetch_failed",
-                    "machine_readable": False,
+                    "machine_readable": None,
                     "http_status": st_a,
-                    "detail": "Automated request from this client for the featured award did not return the award record.",
+                    "detail": f"Automated request from this client for the featured award {request_outcome_text(st_a, err_a)}.",
                     "source_url": a_url,
                     "snapshot_sha256": a_snap["snapshot_sha256"],
                     "ledger_index": a_snap["ledger_index"],
@@ -547,7 +560,7 @@ def run(
                     "lag_days": None,
                     "status": "client_request_failed",
                     "transparency_accessibility": "client_fetch_failed",
-                    "machine_readable": False,
+                    "machine_readable": None,
                     "http_status": st_t,
                     "detail": f"Automated request from this client for award transactions {request_outcome_text(st_t, err_t)}.",
                     "source_url": t_url,

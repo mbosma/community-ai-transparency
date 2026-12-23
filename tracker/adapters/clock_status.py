@@ -102,4 +102,20 @@ def clock_invariant_errors(event: Dict[str, Any]) -> list:
         errors.append(f"{event.get('id')}: blocked_or_broken is not a generated accessibility value")
     if str(event.get("id", "")).startswith("us-in/gateway/") and status in ("late", "on_time"):
         errors.append(f"{event.get('id')}: Gateway bulk-file rows cannot be late or on_time")
+    if status == "client_request_failed":
+        if "machine_readable" not in event or event.get("machine_readable") is not None:
+            errors.append(f"{event.get('id')}: client_request_failed must have null machine_readable")
+    elif "machine_readable" in event and not isinstance(event.get("machine_readable"), bool):
+        errors.append(f"{event.get('id')}: machine_readable must be boolean when the source was read")
+    return errors
+
+
+def record_read_errors(record: Dict[str, Any]) -> list:
+    errors = []
+    failed = record.get("transparency_accessibility") == "client_fetch_failed"
+    if failed:
+        if "machine_readable" not in record or record.get("machine_readable") is not None:
+            errors.append(f"{record.get('id')}: failed source request must have null machine_readable")
+    elif "machine_readable" in record and not isinstance(record.get("machine_readable"), bool):
+        errors.append(f"{record.get('id')}: machine_readable must be boolean when the source was read")
     return errors

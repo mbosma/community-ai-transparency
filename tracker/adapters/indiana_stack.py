@@ -95,7 +95,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": st_hub,
                 "detail": f"Automated request from this client to the Indiana Data Hub CKAN API {outcome}.",
                 "source_url": hub_url,
@@ -129,18 +129,18 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "lag_days": None,
             "status": "observed" if st_gw == 200 else "client_request_failed",
             "transparency_accessibility": "html_table" if st_gw == 200 else "client_fetch_failed",
-            "machine_readable": False,
+            "machine_readable": False if st_gw == 200 else None,
             "http_status": st_gw,
             "detail": (
                 (
                     f"Download portal {request_outcome_text(st_gw, err_gw)} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
-                    f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
+                    f"a separate request for /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
                     "Pipe-delimited AFR, budget, and debt files are retrieved by posting the public download form."
                 )
                 if st_gw == 200
                 else (
                     f"Automated request from this client to the Gateway download portal {request_outcome_text(st_gw, err_gw)}; "
-                    f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]})."
+                    f"/public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]})."
                 )
             ),
             "source_url": gw_dl_url,
@@ -172,7 +172,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "completion_deadline": NR,
             "actual_progress": NR,
             "transparency_accessibility": "pdf_only" if st_tipp == 200 else "client_fetch_failed",
-            "machine_readable": False,
+            "machine_readable": False if st_tipp == 200 else None,
             "http_status": st_tipp,
             "notes": (
                 (
@@ -205,7 +205,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "lag_days": None,
             "status": "observed" if st_tipp == 200 else "client_request_failed",
             "transparency_accessibility": "pdf_only" if st_tipp == 200 else "client_fetch_failed",
-            "machine_readable": False,
+            "machine_readable": False if st_tipp == 200 else None,
             "http_status": st_tipp,
             "detail": (
                 (
@@ -245,7 +245,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "completion_deadline": NR,
             "actual_progress": NR,
             "transparency_accessibility": "html_table" if st_wl == 200 else "client_fetch_failed",
-            "machine_readable": False,
+            "machine_readable": False if st_wl == 200 else None,
             "http_status": st_wl,
             "notes": (
                 f"Automated request from this client {request_outcome_text(st_wl, err_wl or 'ok')}. "
@@ -270,7 +270,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
             "lag_days": None,
             "status": "observed" if st_wl == 200 else "client_request_failed",
             "transparency_accessibility": "html_table" if st_wl == 200 else "client_fetch_failed",
-            "machine_readable": False,
+            "machine_readable": False if st_wl == 200 else None,
             "http_status": st_wl,
             "detail": (
                 f"Automated request from this client to westlafayette.in.gov {request_outcome_text(st_wl, err_wl or 'response received')}. "
@@ -302,7 +302,7 @@ def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": None,
                 "detail": f"Gateway bulk ingest failed without stopping the remaining pipeline: {type(exc).__name__}: {exc}",
                 "source_url": gw_dl_url,

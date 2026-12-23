@@ -37,22 +37,34 @@ due date is `no_date_recorded`. A failed client request is
 `client_request_failed` or `observed`, not `no_date_recorded`.
 A source that could not be read is kept as a `client_request_failed` row,
 which describes our request and not the source, and is excluded from
-`machine_readable_share_pct`. Portal-probe records are excluded from
+`machine_readable_share_pct`. On a `client_request_failed` clock event, and
+on a record whose source request failed, `machine_readable` is null. Rows
+that were read keep `true` or `false`. Portal-probe records are excluded from
 `field_reported_pct`. In `coverage_matrix.json`, `collection_complete`
 reports whether paginated federal collection completed; `failed_sources` and
-`all_sources_succeeded` report per-source request failures.
+`all_sources_succeeded` report per-source request failures. Each run records
+the scope it requested. Places that were not requested are omitted from the
+manifest, `llms.txt`, and coverage output.
 
 Each run is written to its own directory under `out/runs/` and is finalized
 only after the checkpoint is written. Earlier runs are kept.
 
 ## Coverage
 
+A plain `python3 run_mvp.py` requests only the default sources:
+
 - US federal DATA Act certification dates and featured awards
 - Indiana Data Hub catalog metadata and Indiana Gateway bulk files
 - Tippecanoe County and West Lafayette Gateway extracts, plus portal probes
-- Mexico Datos Abiertos catalog and an SHCP portal request
-- California Open FI$Cal pointer and storage-file HEAD checks
-- New York City capital projects and Chicago contracts
+
+These places stay in the tree and run only when named with `--include`:
+
+- Mexico Datos Abiertos catalog and an SHCP portal request (`--include mexico`)
+- California Open FI$Cal pointer and storage-file HEAD checks (`--include california`)
+- New York City capital projects (`--include nyc`)
+- Chicago contracts (`--include chicago`)
+
+An unknown `--include` name is an error.
 
 ## Third-party data and limits
 
@@ -98,6 +110,8 @@ Python 3.9+; standard library only.
 
 ```bash
 python3 run_mvp.py
+python3 run_mvp.py --include mexico
+python3 run_mvp.py --include california --include nyc --include chicago
 python3 verify.py
 python3 query.py --summary-json
 python3 query.py --jurisdiction US-IN

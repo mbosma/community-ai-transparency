@@ -224,7 +224,7 @@ def build_ca_outputs(
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": failed_hit.get("http_status"),
                 "detail": (
                     f"Automated request from this client for storage file {failed_hit.get('filename')} {outcome}. "
@@ -354,10 +354,9 @@ def build_nyc_outputs(
     return records, clocks
 
 
-def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def run_california(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     records: List[Dict[str, Any]] = []
     clocks: List[Dict[str, Any]] = []
-    today = today_utc()
 
     raw_ca, hdr_ca, st_ca, err_ca = fetch_raw(CA_POINTER_URL, timeout=30)
     ca_snap = ledger.record_snapshot("ca_open_fiscal_pointer_csv", raw_ca, CA_POINTER_URL, st_ca, hdr_ca)
@@ -391,7 +390,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": st_ca,
                 "detail": (
                     f"Automated request from this client for the pointer CSV "
@@ -403,6 +402,12 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "observed_at": ca_snap["observed_at"],
             }
         )
+    return records, clocks
+
+
+def run_nyc(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    records: List[Dict[str, Any]] = []
+    clocks: List[Dict[str, Any]] = []
 
     raw_nyc, hdr_nyc, st_nyc, err_nyc = fetch_raw(NYC_URL, timeout=30)
     nyc_snap = ledger.record_snapshot("nyc_capital_projects_fb86_vt7u", raw_nyc, NYC_URL, st_nyc, hdr_nyc)
@@ -425,7 +430,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": st_nyc,
                 "detail": f"Automated request from this client {request_outcome_text(st_nyc, err_nyc or NR)}.",
                 "source_url": NYC_URL,
@@ -434,6 +439,13 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "observed_at": nyc_snap["observed_at"],
             }
         )
+    return records, clocks
+
+
+def run_chicago(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    records: List[Dict[str, Any]] = []
+    clocks: List[Dict[str, Any]] = []
+    today = today_utc()
 
     chi_url = "https://data.cityofchicago.org/resource/rsxa-ify5.json?$where=award_amount>1000000&$order=approval_date+DESC&$limit=5"
     raw_chi, hdr_chi, st_chi, err_chi = fetch_raw(chi_url, timeout=30)
@@ -524,7 +536,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "lag_days": None,
                 "status": "client_request_failed",
                 "transparency_accessibility": "client_fetch_failed",
-                "machine_readable": False,
+                "machine_readable": None,
                 "http_status": st_chi,
                 "detail": f"Automated request from this client {request_outcome_text(st_chi, err_chi or NR)}.",
                 "source_url": chi_url,
@@ -534,4 +546,14 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             }
         )
 
+    return records, clocks
+
+
+def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    records: List[Dict[str, Any]] = []
+    clocks: List[Dict[str, Any]] = []
+    for fn in (run_california, run_nyc, run_chicago):
+        recs, clks = fn(ledger)
+        records.extend(recs)
+        clocks.extend(clks)
     return records, clocks

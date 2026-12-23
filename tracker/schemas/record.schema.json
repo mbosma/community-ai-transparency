@@ -224,7 +224,11 @@
       ]
     },
     "machine_readable": {
-      "type": "boolean"
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True or false when this client read the source. Null when transparency_accessibility is client_fetch_failed, because the source was not read."
     },
     "http_status": {
       "type": [
@@ -251,5 +255,33 @@
       "type": "string",
       "format": "date-time"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "transparency_accessibility": {
+            "const": "client_fetch_failed"
+          }
+        },
+        "required": [
+          "transparency_accessibility"
+        ]
+      },
+      "then": {
+        "properties": {
+          "machine_readable": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "machine_readable": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  ]
 }
