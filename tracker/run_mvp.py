@@ -112,6 +112,9 @@ def build_coverage_matrix(records: List[Dict[str, Any]], clocks: List[Dict[str, 
         "total_clock_events": len(clocks),
         "collection_complete": not incomplete,
         "rankings_suppressed": incomplete,
+        "failed_sources": sorted(
+            c["id"] for c in clocks if c.get("status") == "client_request_failed" and c.get("id")
+        ),
         "jurisdictions": summary_rows,
     }
 

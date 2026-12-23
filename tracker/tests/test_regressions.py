@@ -148,8 +148,9 @@ class FederalDateTests(unittest.TestCase):
 
         ledger = FakeLedger()
         _, clocks = run_federal(ledger, fetch=fetch)
-        self.assertTrue(clocks)
-        for clock in clocks:
+        cert_clocks = [c for c in clocks if c.get("event_type") == "certification"]
+        self.assertTrue(cert_clocks)
+        for clock in cert_clocks:
             self.assertNotIn(clock["status"], ("late", "on_time"))
             self.assertIsNone(clock["lag_days"])
             self.assertFalse(clock["collection_complete"])
@@ -850,6 +851,83 @@ class UnreadHistoryTests(unittest.TestCase):
         self.assertTrue(clock_invariant_errors(missing_latest))
         incomplete = dict(valid, collection_complete=False)
         self.assertTrue(clock_invariant_errors(incomplete))
+
+
+class FailedSourceVisibilityTests(unittest.TestCase):
+    def _assert_failed_row(self, clock: Dict[str, Any]) -> None:
+        from adapters.clock_status import clock_invariant_errors
+        from tests.schema_helpers import validate_clock
+
+        self.assertEqual(clock["status"], "client_request_failed")
+        self.assertEqual(validate_clock(clock), [])
+        self.assertEqual(clock_invariant_errors(clock), [])
+        self.assertNotIn("HTTP None", clock.get("detail") or "")
+
+    def test_data_hub_timeout_leaves_a_failed_row(self) -> None:
+        from adapters.indiana_stack import run as run_indiana
+
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "hub.mph.in.gov" in url:
+                return b'{"error":"timeout"}', {}, None, "timed out"
+            return b"<html>2026</html>", {}, 200, None
+
+        old = os.environ.get("TRACKER_GATEWAY_DIR")
+        os.environ["TRACKER_GATEWAY_DIR"] = os.path.join(BASE, "tests", "fixtures", "indiana_gateway")
+        try:
+            _, clocks = run_indiana(FakeLedger(), fetch=fetch)
+        finally:
+            if old is None:
+                os.environ.pop("TRACKER_GATEWAY_DIR", None)
+            else:
+                os.environ["TRACKER_GATEWAY_DIR"] = old
+        rows = [c for c in clocks if c["id"] == "us-in/data-hub/probe"]
+        self.assertEqual(len(rows), 1)
+        self._assert_failed_row(rows[0])
+        self.assertIn("did not complete", rows[0]["detail"])
+        self.assertFalse(rows[0]["machine_readable"])
+        self.assertEqual(rows[0]["transparency_accessibility"], "client_fetch_failed")
+
+    def test_failed_listing_and_award_leave_failed_rows(self) -> None:
+        def listing_fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return b'{"error":"unavailable"}', {}, None, "timed out"
+            return b"{}", {}, 404, "HTTP 404"
+
+        _, clocks = run_federal(FakeLedger(), fetch=listing_fetch)
+        listing = [c for c in clocks if c["id"] == "us-fed/data-act/publish-dates-listing"]
+        self.assertEqual(len(listing), 1)
+        self._assert_failed_row(listing[0])
+        self.assertFalse(listing[0]["collection_complete"])
+        self.assertTrue(listing[0]["snapshot_sha256"])
+
+        def award_fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return _page([_agency("901", "Example Agency", "2026-02-10T15:00:00+00:00")], 1, 1, False), {}, 200, None
+            if "/awards/" in url:
+                return b'{"error":"unavailable"}', {}, None, "timed out"
+            if url.endswith("/transactions/"):
+                return b'{"results":[]}', {}, 200, None
+            return b"{}", {}, 404, "HTTP 404"
+
+        records, clocks = run_federal(FakeLedger(), fetch=award_fetch)
+        award_rows = [c for c in clocks if c["id"].endswith("/probe")]
+        self.assertEqual(len(award_rows), 2)
+        for row in award_rows:
+            self._assert_failed_row(row)
+        self.assertEqual(records, [])
+
+        from run_mvp import build_coverage_matrix
+
+        coverage = build_coverage_matrix([], listing + award_rows)
+        self.assertEqual(
+            coverage["failed_sources"],
+            sorted(c["id"] for c in listing + award_rows),
+        )
+        self.assertFalse(coverage["collection_complete"])
 
 
 if __name__ == "__main__":

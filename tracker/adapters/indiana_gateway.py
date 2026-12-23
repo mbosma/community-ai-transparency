@@ -549,7 +549,7 @@ def emit_from_parsed_file(
             transparency_accessibility="bulk_csv" if file_ok else fail_access,
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
-                f"HTTP {http_status}; rows {len(rows)}; fetch_or_parse_error {detail_error}; "
+                f"{'HTTP ' + str(http_status) if http_status is not None else 'request did not complete'}; rows {len(rows)}; fetch_or_parse_error {detail_error}; "
                 f"server Last-Modified metadata {last_modified or NR}; "
                 f"expected-month window {month_window}. Public calendar: {HELP_PAGE}."
             ),
@@ -594,7 +594,7 @@ def emit_from_parsed_file(
                 detail=(
                     f"County code {unit['county_code']}, unit code {unit['unit_code']}, SBOA id {unit['sboa_id']}: "
                     f"{len(unit_rows)} matching rows in {spec['file_option']} {spec['year']}. "
-                    f"HTTP {http_status}; fetch_or_parse_error {detail_error}."
+                    f"{'HTTP ' + str(http_status) if http_status is not None else 'request did not complete'}; fetch_or_parse_error {detail_error}."
                 ),
             )
         )

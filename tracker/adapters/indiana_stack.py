@@ -4,18 +4,18 @@ import re
 from typing import Any, Dict, List, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_raw, parse_iso_date, request_outcome_text, today_utc
 from adapters.indiana_gateway import ingest_gateway
 
 
-def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def run(ledger: HashChainedLedger, fetch=fetch_raw) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     records: List[Dict[str, Any]] = []
     clocks: List[Dict[str, Any]] = []
     today = today_utc()
 
     # 1. Indiana State: Indiana Data Hub CKAN API (Indiana Transparency Portal datasets)
     hub_url = "https://hub.mph.in.gov/api/3/action/package_search?q=transparency&rows=20"
-    raw_hub, hdr_hub, st_hub, err_hub = fetch_raw(hub_url, timeout=30)
+    raw_hub, hdr_hub, st_hub, err_hub = fetch(hub_url, timeout=30)
     hub_snap = ledger.record_snapshot("indiana_data_hub_transparency", raw_hub, hub_url, st_hub, hdr_hub)
 
     if st_hub == 200:
@@ -80,14 +80,38 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "observed_at": hub_snap["observed_at"],
             }
         )
+    else:
+        outcome = request_outcome_text(st_hub, err_hub)
+        clocks.append(
+            {
+                "id": "us-in/data-hub/probe",
+                "entity": "Indiana Data Hub",
+                "jurisdiction": "Indiana (State)",
+                "jurisdiction_level": "state",
+                "tax_region": "US-IN",
+                "period": "catalog-probe",
+                "expected_due_date": NR,
+                "actual_publish_date": NR,
+                "lag_days": None,
+                "status": "client_request_failed",
+                "transparency_accessibility": "client_fetch_failed",
+                "machine_readable": False,
+                "http_status": st_hub,
+                "detail": f"Automated request from this client to the Indiana Data Hub CKAN API {outcome}.",
+                "source_url": hub_url,
+                "snapshot_sha256": hub_snap["snapshot_sha256"],
+                "ledger_index": hub_snap["ledger_index"],
+                "observed_at": hub_snap["observed_at"],
+            }
+        )
 
     # 2. Indiana Gateway (Statewide local gov financial filings covering West Lafayette & Tippecanoe County)
     gw_dl_url = "https://gateway.ifionline.org/public/download.aspx"
-    raw_gw, hdr_gw, st_gw, _ = fetch_raw(gw_dl_url, timeout=30)
+    raw_gw, hdr_gw, st_gw, err_gw = fetch(gw_dl_url, timeout=30)
     gw_snap = ledger.record_snapshot("indiana_gateway_download", raw_gw, gw_dl_url, st_gw, hdr_gw)
 
     gw_api_url = "https://gateway.ifionline.org/public/api.aspx"
-    raw_gw_api, hdr_gw_api, st_gw_api, _ = fetch_raw(gw_api_url, timeout=20)
+    raw_gw_api, hdr_gw_api, st_gw_api, err_gw_api = fetch(gw_api_url, timeout=20)
     gw_api_snap = ledger.record_snapshot("indiana_gateway_api_probe", raw_gw_api, gw_api_url, st_gw_api, hdr_gw_api)
 
     gw_html = raw_gw.decode("utf-8", errors="ignore")
@@ -108,8 +132,8 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_gw,
             "detail": (
-                f"Download portal HTTP {st_gw} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
-                f"linked /public/api.aspx returned HTTP {st_gw_api} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
+                f"Download portal {request_outcome_text(st_gw, err_gw)} (2026 option present: {has_2026}) is an ASP.NET WebForms page; "
+                f"linked /public/api.aspx {request_outcome_text(st_gw_api, err_gw_api)} (snapshot {gw_api_snap['snapshot_sha256'][:12]}). "
                 "Pipe-delimited AFR, budget, and debt files are retrieved by posting the public download form."
             ),
             "source_url": gw_dl_url,
@@ -121,7 +145,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
 
     # 3. Tippecanoe County, IN (County Transparency & Budget Archive probe)
     tipp_url = "https://www.tippecanoe.in.gov/Archive.aspx?AMID=40"
-    raw_tipp, hdr_tipp, st_tipp, _ = fetch_raw(tipp_url, timeout=30)
+    raw_tipp, hdr_tipp, st_tipp, err_tipp = fetch(tipp_url, timeout=30)
     tipp_snap = ledger.record_snapshot("tippecanoe_county_budget_archive", raw_tipp, tipp_url, st_tipp, hdr_tipp)
     tipp_html = raw_tipp.decode("utf-8", errors="ignore")
     adid_matches = sorted(set(re.findall(r"Archive\.aspx\?ADID=(\d+)", tipp_html, flags=re.IGNORECASE)))
@@ -144,7 +168,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_tipp,
             "notes": (
-                f"Automated request from this client returned HTTP {st_tipp} with {len(adid_matches)} archive document links. "
+                f"Automated request from this client {request_outcome_text(st_tipp, err_tipp)} with {len(adid_matches)} archive document links. "
                 "Statewide local filings are also published through Indiana Gateway bulk files."
             ),
             "source_url": tipp_url,
@@ -169,7 +193,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_tipp,
             "detail": (
-                f"Automated request from this client to the Tippecanoe County budget archive returned HTTP {st_tipp} "
+                f"Automated request from this client to the Tippecanoe County budget archive {request_outcome_text(st_tipp, err_tipp)} "
                 f"with {len(adid_matches)} archive document links in the response body."
             ),
             "source_url": tipp_url,
@@ -181,7 +205,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
 
     # 4. West Lafayette, IN (City portal probe)
     wl_url = "https://www.westlafayette.in.gov/"
-    raw_wl, hdr_wl, st_wl, err_wl = fetch_raw(wl_url, timeout=20)
+    raw_wl, hdr_wl, st_wl, err_wl = fetch(wl_url, timeout=20)
     wl_snap = ledger.record_snapshot("west_lafayette_city_portal", raw_wl, wl_url, st_wl, hdr_wl)
 
     records.append(
@@ -202,7 +226,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_wl,
             "notes": (
-                f"Automated request from this client returned HTTP {st_wl} ({err_wl or 'ok'}). "
+                f"Automated request from this client {request_outcome_text(st_wl, err_wl or 'ok')}. "
                 "This records the client request outcome only. West Lafayette budget, disbursement, and debt line items are read from Indiana Gateway bulk files."
             ),
             "source_url": wl_url,
@@ -227,7 +251,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_wl,
             "detail": (
-                f"Automated request from this client to westlafayette.in.gov returned HTTP {st_wl} ({err_wl or 'response received'}). "
+                f"Automated request from this client to westlafayette.in.gov {request_outcome_text(st_wl, err_wl or 'response received')}. "
                 "This records the client request outcome only. Municipal line items are taken from Indiana Gateway bulk files."
             ),
             "source_url": wl_url,

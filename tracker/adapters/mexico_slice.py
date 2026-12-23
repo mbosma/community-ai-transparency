@@ -3,7 +3,7 @@ import json
 from typing import Any, Dict, List, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_raw, parse_iso_date, request_outcome_text, today_utc
 
 
 def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -93,7 +93,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "transparency_accessibility": "client_fetch_failed",
                 "machine_readable": False,
                 "http_status": st_mx,
-                "detail": f"Automated request from this client to the datos.gob.mx CKAN API returned HTTP {st_mx} ({err_mx}).",
+                "detail": f"Automated request from this client to the datos.gob.mx CKAN API {request_outcome_text(st_mx, err_mx)}.",
                 "source_url": mx_ckan_url,
                 "snapshot_sha256": mx_snap["snapshot_sha256"],
                 "ledger_index": mx_snap["ledger_index"],
@@ -124,7 +124,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_tp,
             "notes": (
-                f"Automated request from this client returned HTTP {st_tp} ({err_tp or 'ok'}). "
+                f"Automated request from this client {request_outcome_text(st_tp, err_tp or 'ok')}. "
                 "This records the client request outcome only, including TLS verification by this client's trust store."
             ),
             "source_url": tp_url,
@@ -149,8 +149,8 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
             "machine_readable": False,
             "http_status": st_tp,
             "detail": (
-                f"Automated request from this client to transparenciapresupuestaria.gob.mx returned "
-                f"HTTP {st_tp} ({err_tp or 'response received'}). This records the client request outcome only."
+                f"Automated request from this client to transparenciapresupuestaria.gob.mx "
+                f"{request_outcome_text(st_tp, err_tp or 'response received')}. This records the client request outcome only."
             ),
             "source_url": tp_url,
             "snapshot_sha256": tp_snap["snapshot_sha256"],

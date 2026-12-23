@@ -145,6 +145,14 @@ def fetch_head(
         return {}, None, f"{type(exc).__name__}: {exc}"
 
 
+def request_outcome_text(http_status: Optional[int], error_message: Optional[str] = None) -> str:
+    if http_status is None:
+        return f"did not complete ({error_message or 'no HTTP response'})"
+    if error_message:
+        return f"returned HTTP {http_status} ({error_message})"
+    return f"returned HTTP {http_status}"
+
+
 def client_fetch_failed(http_status: Optional[int], error_message: Optional[str] = None) -> bool:
     if http_status is None:
         return True

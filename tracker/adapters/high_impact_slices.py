@@ -10,7 +10,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import NR, fetch_head, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_head, fetch_raw, parse_iso_date, request_outcome_text, today_utc
 
 CA_POINTER_URL = (
     "https://adwoutputfilesadlsstore.blob.core.windows.net/transparency/"
@@ -355,8 +355,8 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "machine_readable": False,
                 "http_status": st_ca,
                 "detail": (
-                    f"Automated request from this client for the pointer CSV returned "
-                    f"HTTP {st_ca} ({err_ca or NR})."
+                    f"Automated request from this client for the pointer CSV "
+                    f"{request_outcome_text(st_ca, err_ca or NR)}."
                 ),
                 "source_url": CA_POINTER_URL,
                 "snapshot_sha256": ca_snap["snapshot_sha256"],
@@ -388,7 +388,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "transparency_accessibility": "client_fetch_failed",
                 "machine_readable": False,
                 "http_status": st_nyc,
-                "detail": f"Automated request from this client returned HTTP {st_nyc} ({err_nyc or NR}).",
+                "detail": f"Automated request from this client {request_outcome_text(st_nyc, err_nyc or NR)}.",
                 "source_url": NYC_URL,
                 "snapshot_sha256": nyc_snap["snapshot_sha256"],
                 "ledger_index": nyc_snap["ledger_index"],
@@ -487,7 +487,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                 "transparency_accessibility": "client_fetch_failed",
                 "machine_readable": False,
                 "http_status": st_chi,
-                "detail": f"Automated request from this client returned HTTP {st_chi} ({err_chi or NR}).",
+                "detail": f"Automated request from this client {request_outcome_text(st_chi, err_chi or NR)}.",
                 "source_url": chi_url,
                 "snapshot_sha256": chi_snap["snapshot_sha256"],
                 "ledger_index": chi_snap["ledger_index"],

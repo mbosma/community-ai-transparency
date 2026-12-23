@@ -109,11 +109,13 @@ def collect_paginated(
     error = None
     page = 1
     last_status = None
+    last_snapshot = None
     while True:
         url = f"{base_url}&page={page}" if "?" in base_url else f"{base_url}?page={page}"
         raw, headers, status, err = fetch(url, timeout=timeout)
         last_status = status
         snap = ledger.record_snapshot(f"{snapshot_prefix}_page_{page}", raw, url, status, headers)
+        last_snapshot = snap
         if status != 200:
             complete = False
             error = err or f"HTTP {status}"
@@ -156,6 +158,7 @@ def collect_paginated(
         "error": error,
         "expected_total": expected_total,
         "last_status": last_status,
+        "last_snapshot": last_snapshot,
     }
 
 
@@ -270,7 +273,7 @@ def classify_certification_event(
             "undetermined",
             None,
             f"First certification {first_cert} falls after a weekend or federal-holiday due date "
-            f"{due_str} on or before the next business day in UTC or Eastern time; lateness is not determined.",
+            f"{due_str} and on or before the next business day in UTC or Eastern time; lateness is not determined.",
         )
     status, lag = status_from_dates(due_str, first_cert)
     if status == "late":
@@ -306,6 +309,35 @@ def run(
         "usaspending_fy2026_publish_dates",
     )
     collection_complete = bool(collected["complete"] and st_sp == 200)
+
+    if not collected["results"]:
+        failed_snap = collected.get("last_snapshot") or {}
+        clocks.append(
+            {
+                "id": "us-fed/data-act/publish-dates-listing",
+                "entity": "Federal agency publish-dates listing",
+                "jurisdiction": "United States (Federal)",
+                "jurisdiction_level": "federal",
+                "tax_region": "US-FED",
+                "period": "FY2026",
+                "event_type": "listing",
+                "expected_due_date": NR,
+                "actual_publish_date": NR,
+                "lag_days": None,
+                "status": "client_request_failed",
+                "transparency_accessibility": "client_fetch_failed",
+                "machine_readable": False,
+                "http_status": failed_snap.get("http_status"),
+                "collection_complete": False,
+                "detail": "Automated request from this client for the agency publish-dates listing did not return any agencies.",
+                "source_url": failed_snap.get("source_url") or (
+                    "https://api.usaspending.gov/api/v2/reporting/agencies/publish_dates/?fiscal_year=2026&limit=10&page=1"
+                ),
+                "snapshot_sha256": failed_snap.get("snapshot_sha256"),
+                "ledger_index": failed_snap.get("ledger_index"),
+                "observed_at": failed_snap.get("observed_at"),
+            }
+        )
 
     listing_sources = collected.get("result_sources") or []
     for ag_index, ag in enumerate(collected["results"]):
@@ -432,6 +464,29 @@ def run(
         )
         t_snap = ledger.record_snapshot(f"usaspending_tx_{award_id}", raw_t, t_url, st_t, hdr_t)
         if st_a != 200:
+            clocks.append(
+                {
+                    "id": f"us-fed/award/{award_id}/probe",
+                    "entity": label,
+                    "jurisdiction": "United States (Federal)",
+                    "jurisdiction_level": "federal",
+                    "tax_region": "US-FED",
+                    "period": "award-probe",
+                    "event_type": "award_probe",
+                    "expected_due_date": NR,
+                    "actual_publish_date": NR,
+                    "lag_days": None,
+                    "status": "client_request_failed",
+                    "transparency_accessibility": "client_fetch_failed",
+                    "machine_readable": False,
+                    "http_status": st_a,
+                    "detail": "Automated request from this client for the featured award did not return the award record.",
+                    "source_url": a_url,
+                    "snapshot_sha256": a_snap["snapshot_sha256"],
+                    "ledger_index": a_snap["ledger_index"],
+                    "observed_at": a_snap["observed_at"],
+                }
+            )
             continue
         aw = json.loads(raw_a)
         tx = sorted(json.loads(raw_t).get("results", []), key=lambda x: x.get("action_date") or "") if st_t == 200 else []

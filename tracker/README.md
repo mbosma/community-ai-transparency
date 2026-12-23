@@ -35,6 +35,8 @@ due date is `no_date_recorded`. A failed client request is
 `client_request_failed`. An incomplete paginated collection does not emit
 `late` or `on_time` rows. A failed or empty submission-history response is
 `client_request_failed` or `observed`, not `no_date_recorded`.
+A source that could not be read is kept as a `client_request_failed` row,
+which describes our request and not the source.
 
 Each run is written to its own directory under `out/runs/` and is finalized
 only after the checkpoint is written. Earlier runs are kept.
