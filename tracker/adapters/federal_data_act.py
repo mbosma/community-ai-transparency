@@ -205,15 +205,44 @@ def classify_certification_event(
     history_error: Optional[str] = None,
     collection_complete: bool = True,
     history_required: bool = False,
+    history_read: bool = True,
+    listed_cert: Optional[str] = None,
 ) -> Tuple[str, Optional[int], str]:
     today = today or today_utc()
     due_dt = parse_iso_date(due_str)
     first_dt = parse_iso_date(first_cert)
+    latest_dt = parse_iso_date(latest_cert)
     if not collection_complete:
         return "observed", None, "Agency collection is incomplete; lateness is not computed."
     if history_required and not history_complete:
         status = "client_request_failed" if history_error else "observed"
-        return status, None, f"Submission history incomplete ({history_error or 'unknown'}); lateness is not computed."
+        return (
+            status,
+            None,
+            f"Submission history incomplete ({history_error or 'unknown'}); lateness is not computed. "
+            "The latest dates shown come from the cited listing page; first dates are not reported.",
+        )
+    if not history_read:
+        listed = listed_cert or latest_cert
+        if latest_dt is None:
+            if due_dt is not None and today > due_dt:
+                return "no_date_recorded", None, "No certification_date recorded in the API response at snapshot time."
+            return "observed", None, "No certification_date recorded in the API response at snapshot time."
+        disagree = timezone_sides_disagree(due_dt, listed)
+        if disagree is None:
+            return (
+                "undetermined",
+                None,
+                "America/New_York time zone data is unavailable, so the certification date cannot be compared safely.",
+            )
+        if due_dt and latest_dt <= due_dt and not disagree:
+            return (
+                "on_time",
+                None,
+                f"Listed certification {listed} is on or before due date {due_str}. "
+                "Submission history was not read, so first dates and submission count are not reported.",
+            )
+        return "observed", None, "Submission history was not read; first dates are not reported."
     if first_dt is None:
         if due_dt is not None and today > due_dt:
             return "no_date_recorded", None, "No certification_date recorded in the API response at snapshot time."
@@ -231,12 +260,17 @@ def classify_certification_event(
             None,
             "The UTC date and the America/New_York date of the first certification fall on opposite sides of the listed due date; lateness is not determined.",
         )
-    if due_dt and in_weekend_or_holiday_window(due_dt, first_dt):
+    cert_ts = parse_utc_timestamp(first_cert)
+    ny_dt = eastern_date(cert_ts) if cert_ts else None
+    if due_dt and (
+        in_weekend_or_holiday_window(due_dt, first_dt)
+        or (ny_dt is not None and in_weekend_or_holiday_window(due_dt, ny_dt))
+    ):
         return (
             "undetermined",
             None,
             f"First certification {first_cert} falls after a weekend or federal-holiday due date "
-            f"{due_str} and on or before the next business day; lateness is not determined.",
+            f"{due_str} on or before the next business day in UTC or Eastern time; lateness is not determined.",
         )
     status, lag = status_from_dates(due_str, first_cert)
     if status == "late":
@@ -245,7 +279,7 @@ def classify_certification_event(
         detail = f"First certification {first_cert} is on or before due date {due_str}."
     else:
         detail = "Certification date recorded; due date not reported."
-    if latest_cert not in (None, NR, first_cert):
+    if latest_cert not in (None, NR) and first_dt is not None and latest_cert != first_dt.isoformat():
         detail += f" Later certification recorded on {latest_cert}; later submissions are not treated as lateness."
     return status, lag, detail
 
@@ -287,13 +321,14 @@ def run(
             latest_pub = _date_only(sub_dates.get("publication_date")) or NR
             latest_cert = _date_only(sub_dates.get("certification_date")) or NR
             listing_cert_raw = sub_dates.get("certification_date") or latest_cert
-            first_pub = latest_pub
-            first_cert = latest_cert
+            first_pub = NR
+            first_cert = NR
             first_cert_for_status = listing_cert_raw
-            submission_count = 1 if latest_cert != NR else 0
+            submission_count = None
             history_complete = True
             history_error = None
             history_required = False
+            history_read = False
             listing_cert = latest_cert
             row_snap = listing_snap
             source_url = listing_snap.get("source_url") or (
@@ -316,6 +351,7 @@ def run(
                     history_complete = False
                     history_error = history_error or "history has no certification date"
                 if history_complete:
+                    history_read = True
                     first_pub = history["first_publication_date"]
                     first_cert = history["first_certification_date"]
                     first_cert_for_status = history.get("first_certification_timestamp") or first_cert
@@ -324,13 +360,13 @@ def run(
                     submission_count = history["submission_count"]
                     row_snap = history.get("first_cert_source") or row_snap
                 else:
-                    first_cert = listing_cert
+                    first_pub = NR
+                    first_cert = NR
                     first_cert_for_status = listing_cert_raw
                     latest_cert = listing_cert
-                source_url = row_snap.get("source_url") or (
-                    f"https://api.usaspending.gov/api/v2/reporting/agencies/"
-                    f"{toptier}/2026/{month}/submission_history/?limit=50"
-                )
+                    submission_count = None
+                    row_snap = listing_snap
+                source_url = row_snap.get("source_url") or listing_snap.get("source_url")
                 snap_sha = row_snap.get("snapshot_sha256")
                 ledger_index = row_snap.get("ledger_index")
                 observed_at = row_snap.get("observed_at")
@@ -344,7 +380,13 @@ def run(
                 history_error=history_error,
                 collection_complete=collection_complete,
                 history_required=history_required,
+                history_read=history_read,
+                listed_cert=listing_cert_raw,
             )
+            if not history_read:
+                first_pub = NR
+                first_cert = NR
+                submission_count = None
             # Snapshot identity is filled after the loop from the first page if needed.
             clocks.append(
                 {

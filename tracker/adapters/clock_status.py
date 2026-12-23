@@ -77,8 +77,21 @@ def clock_invariant_errors(event: Dict[str, Any]) -> list:
             errors.append(f"{event.get('id')}: lag_days {lag} != computed {expected}")
     if status == "late" and not (isinstance(lag, int) and lag > 0):
         errors.append(f"{event.get('id')}: late without lag_days > 0")
-    if status == "on_time" and not (due_ok and pub_ok and isinstance(lag, int) and lag <= 0):
+    latest_ok = is_real_date(event.get("latest_certification_date"))
+    listing_on_time = (
+        event.get("event_type") == "certification"
+        and not pub_ok
+        and lag is None
+        and due_ok
+        and latest_ok
+        and compute_lag_days(event.get("expected_due_date"), event.get("latest_certification_date")) is not None
+        and compute_lag_days(event.get("expected_due_date"), event.get("latest_certification_date")) <= 0
+        and event.get("collection_complete") is not False
+    )
+    if status == "on_time" and not listing_on_time and not (due_ok and pub_ok and isinstance(lag, int) and lag <= 0):
         errors.append(f"{event.get('id')}: on_time without both dates and lag_days <= 0")
+    if status == "late" and not pub_ok:
+        errors.append(f"{event.get('id')}: late without a real first certification date")
     if status in ("late", "on_time") and event.get("collection_complete") is False:
         errors.append(f"{event.get('id')}: late/on_time emitted from an incomplete collection")
     if status == "undetermined" and lag is not None:

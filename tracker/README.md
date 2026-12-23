@@ -19,10 +19,13 @@ prove when a government published something. Someone who rewrites every local
 file can recompute a matching checkpoint.
 
 Missing fields are stored as `not_reported`. Federal lateness is measured from
-the first certification date in submission history. A later recertification is
-recorded separately and is not treated as lateness. `actual_publish_date` holds
-a publication date, not a certification date. `lag_days` is set only when both
-the due date and the measured certification date are present. If the first
+the first certification date in submission history. When that history was not
+read, first dates and the submission count are not reported, and a listed
+certification on or before the due date can still be `on_time` with null lag.
+A later recertification is recorded separately and is not treated as lateness.
+`actual_publish_date` holds a publication date, not a certification date.
+`lag_days` is set only when both the due date and the measured certification
+date are present. If the UTC date or the America/New_York date of the first
 certification falls after a weekend or federal-holiday due date and on or
 before the next business day, the status is `undetermined` and lag is null.
 Indiana Gateway bulk files use an expected-month window. HTTP Last-Modified is

@@ -14,6 +14,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
+from adapters.clock_status import clock_invariant_errors  # noqa: E402
 from adapters.common import fetch_raw, host_allowed  # noqa: E402
 from adapters.federal_calendar import federal_holidays, in_weekend_or_holiday_window, is_non_business_day  # noqa: E402
 from adapters.federal_data_act import (  # noqa: E402
@@ -673,6 +674,182 @@ class CalendarTests(unittest.TestCase):
     def test_new_years_day_observed_on_prior_december_31(self) -> None:
         self.assertIn(dt.date(2021, 12, 31), federal_holidays(2021))
         self.assertTrue(is_non_business_day(dt.date(2021, 12, 31)))
+
+
+def _periods_payload():
+    return {
+        "available_periods": [
+            {
+                "submission_fiscal_year": 2026,
+                "submission_fiscal_quarter": quarter,
+                "is_quarter": True,
+                "certification_due_date": due,
+            }
+            for quarter, due in (
+                (1, "2026-02-18T00:00:00Z"),
+                (2, "2026-05-16T00:00:00Z"),
+                (3, "2026-08-15T00:00:00Z"),
+                (4, "2026-11-17T00:00:00Z"),
+            )
+        ]
+    }
+
+
+def _agency(code, name, cert, quarter=1, month=3):
+    return {
+        "toptier_code": code,
+        "agency_name": name,
+        "periods": [
+            {
+                "period": month,
+                "quarter": quarter,
+                "quarterly": True,
+                "submission_dates": {
+                    "publication_date": cert,
+                    "certification_date": cert,
+                },
+            }
+        ],
+    }
+
+
+class UnreadHistoryTests(unittest.TestCase):
+    def _run(self, fetch):
+        return run_federal(FakeLedger(), fetch=fetch)[1]
+
+    def test_single_certification_has_no_later_text(self) -> None:
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return _page([_agency("901", "Example Agency", "2026-03-01T12:00:00+00:00")], 1, 1, False), {}, 200, None
+            if "submission_history" in url:
+                return _page(
+                    [{"publication_date": "2026-03-01T12:00:00+00:00", "certification_date": "2026-03-01T12:00:00+00:00"}],
+                    1,
+                    1,
+                    False,
+                ), {}, 200, None
+            return b"{}", {}, 404, "HTTP 404"
+
+        clocks = [c for c in self._run(fetch) if c["period"] == "FY2026-Q1"]
+        self.assertEqual(len(clocks), 1)
+        self.assertEqual(clocks[0]["status"], "late")
+        self.assertNotIn("Later certification", clocks[0]["detail"])
+        self.assertEqual(clocks[0]["submission_count"], 1)
+
+    def test_real_later_certification_keeps_later_text(self) -> None:
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return _page([_agency("901", "Example Agency", "2026-03-01T12:00:00+00:00")], 1, 1, False), {}, 200, None
+            if "submission_history" in url:
+                return _page(
+                    [
+                        {"publication_date": "2026-01-10T12:00:00+00:00", "certification_date": "2026-01-10T12:00:00+00:00"},
+                        {"publication_date": "2026-03-01T12:00:00+00:00", "certification_date": "2026-03-01T12:00:00+00:00"},
+                    ],
+                    1,
+                    2,
+                    False,
+                ), {}, 200, None
+            return b"{}", {}, 404, "HTTP 404"
+
+        clocks = [c for c in self._run(fetch) if c["period"] == "FY2026-Q1"]
+        self.assertEqual(clocks[0]["status"], "on_time")
+        self.assertIn("Later certification recorded on 2026-03-01", clocks[0]["detail"])
+        self.assertEqual(clocks[0]["first_certification_date"], "2026-01-10")
+
+    def test_monday_evening_eastern_filing_after_saturday_due_date(self) -> None:
+        status, lag, detail = classify_certification_event(
+            "2026-05-16",
+            "2026-05-19T01:00:00+00:00",
+            "2026-05-19",
+            today=dt.date(2026, 12, 23),
+        )
+        self.assertEqual(status, "undetermined")
+        self.assertIsNone(lag)
+        self.assertTrue(detail.endswith("on or before the next business day in UTC or Eastern time; lateness is not determined."))
+
+    def test_failed_history_does_not_report_first_dates(self) -> None:
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return _page([_agency("901", "Example Agency", "2026-03-01T12:00:00+00:00")], 1, 1, False), {}, 200, None
+            if "submission_history" in url:
+                return b'{"error":"unavailable"}', {}, 503, "HTTP 503"
+            return b"{}", {}, 404, "HTTP 404"
+
+        clock = [c for c in self._run(fetch) if c["period"] == "FY2026-Q1"][0]
+        self.assertEqual(clock["status"], "client_request_failed")
+        self.assertEqual(clock["first_certification_date"], "not_reported")
+        self.assertEqual(clock["first_publication_date"], "not_reported")
+        self.assertEqual(clock["actual_publish_date"], "not_reported")
+        self.assertIsNone(clock["submission_count"])
+        self.assertEqual(clock["latest_certification_date"], "2026-03-01")
+        self.assertIn("publish_dates", clock["source_url"])
+        self.assertIn("The latest dates shown come from the cited listing page; first dates are not reported.", clock["detail"])
+
+    def test_incomplete_listing_does_not_report_first_dates(self) -> None:
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url and "page=1" in url:
+                return _page([_agency("901", "Example Agency", "2026-03-01T12:00:00+00:00")], 1, 2, True), {}, 200, None
+            if "publish_dates" in url:
+                return b'{"error":"unavailable"}', {}, 503, "HTTP 503"
+            return b"{}", {}, 404, "HTTP 404"
+
+        clock = [c for c in self._run(fetch) if c["period"] == "FY2026-Q1"][0]
+        self.assertNotIn(clock["status"], ("late", "on_time"))
+        self.assertEqual(clock["first_certification_date"], "not_reported")
+        self.assertEqual(clock["actual_publish_date"], "not_reported")
+        self.assertIsNone(clock["submission_count"])
+        self.assertIn("publish_dates", clock["source_url"])
+
+    def test_on_time_listing_without_history_has_null_count_and_lag(self) -> None:
+        def fetch(url, body=None, headers=None, timeout=30, user_agent=None):
+            if "submission_periods" in url:
+                return json.dumps(_periods_payload()).encode(), {}, 200, None
+            if "publish_dates" in url:
+                return _page([_agency("901", "Example Agency", "2026-02-10T15:00:00+00:00")], 1, 1, False), {}, 200, None
+            if "submission_history" in url:
+                raise AssertionError("history should not be requested")
+            return b"{}", {}, 404, "HTTP 404"
+
+        clock = [c for c in self._run(fetch) if c["period"] == "FY2026-Q1"][0]
+        self.assertEqual(clock["status"], "on_time")
+        self.assertIsNone(clock["lag_days"])
+        self.assertIsNone(clock["submission_count"])
+        self.assertEqual(clock["first_certification_date"], "not_reported")
+        self.assertEqual(clock["first_publication_date"], "not_reported")
+        self.assertEqual(clock["actual_publish_date"], "not_reported")
+        self.assertEqual(clock["latest_certification_date"], "2026-02-10")
+        self.assertNotIn("First certification", clock["detail"])
+        self.assertIn("Listed certification", clock["detail"])
+        self.assertEqual(clock_invariant_errors(clock), [])
+
+    def test_on_time_invariant_cases(self) -> None:
+        valid = {
+            "id": "example/on-time",
+            "event_type": "certification",
+            "expected_due_date": "2026-02-18",
+            "actual_publish_date": "not_reported",
+            "first_certification_date": "not_reported",
+            "latest_certification_date": "2026-02-10",
+            "lag_days": None,
+            "status": "on_time",
+            "collection_complete": True,
+        }
+        self.assertEqual(clock_invariant_errors(valid), [])
+        late_latest = dict(valid, latest_certification_date="2026-02-19")
+        self.assertTrue(clock_invariant_errors(late_latest))
+        missing_latest = dict(valid, latest_certification_date="not_reported")
+        self.assertTrue(clock_invariant_errors(missing_latest))
+        incomplete = dict(valid, collection_complete=False)
+        self.assertTrue(clock_invariant_errors(incomplete))
 
 
 if __name__ == "__main__":
