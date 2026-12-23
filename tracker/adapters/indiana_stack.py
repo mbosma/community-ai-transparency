@@ -4,7 +4,7 @@ import re
 from typing import Any, Dict, List, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import BROWSER_UA, NR, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
 from adapters.indiana_gateway import ingest_gateway
 
 
@@ -181,7 +181,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
 
     # 4. West Lafayette, IN (City portal probe)
     wl_url = "https://www.westlafayette.in.gov/"
-    raw_wl, hdr_wl, st_wl, err_wl = fetch_raw(wl_url, timeout=20, user_agent=BROWSER_UA)
+    raw_wl, hdr_wl, st_wl, err_wl = fetch_raw(wl_url, timeout=20)
     wl_snap = ledger.record_snapshot("west_lafayette_city_portal", raw_wl, wl_url, st_wl, hdr_wl)
 
     records.append(

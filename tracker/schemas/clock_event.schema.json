@@ -72,6 +72,7 @@
         "no_date_recorded",
         "non_machine_readable",
         "observed",
+        "undetermined",
         "client_request_failed"
       ]
     },

@@ -3,7 +3,7 @@ import json
 from typing import Any, Dict, List, Tuple
 
 from ledger import HashChainedLedger
-from adapters.common import BROWSER_UA, NR, fetch_raw, parse_iso_date, today_utc
+from adapters.common import NR, fetch_raw, parse_iso_date, today_utc
 
 
 def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -13,7 +13,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
 
     # 1. Datos Abiertos Mexico CKAN API (presupuesto datasets)
     mx_ckan_url = "https://www.datos.gob.mx/api/3/action/package_search?q=presupuesto&rows=5"
-    raw_mx, hdr_mx, st_mx, err_mx = fetch_raw(mx_ckan_url, timeout=30, user_agent=BROWSER_UA)
+    raw_mx, hdr_mx, st_mx, err_mx = fetch_raw(mx_ckan_url, timeout=30)
     mx_snap = ledger.record_snapshot("mexico_datos_gob_presupuesto", raw_mx, mx_ckan_url, st_mx, hdr_mx)
 
     if st_mx == 200:
@@ -104,7 +104,7 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
 
     # 2. SHCP Transparencia Presupuestaria (Obra Publica Abierta) strict TLS probe
     tp_url = "https://www.transparenciapresupuestaria.gob.mx/Obra-Publica-Abierta"
-    raw_tp, hdr_tp, st_tp, err_tp = fetch_raw(tp_url, timeout=20, user_agent=BROWSER_UA)
+    raw_tp, hdr_tp, st_tp, err_tp = fetch_raw(tp_url, timeout=20)
     tp_snap = ledger.record_snapshot("mexico_transparencia_presupuestaria_probe", raw_tp, tp_url, st_tp, hdr_tp)
 
     records.append(

@@ -135,9 +135,8 @@ class EmitAndSchemaTests(unittest.TestCase):
         self.assertTrue(clocks)
         titles = " ".join(r["title"] for r in records)
         self.assertIn("Police-Salaries-Full Time Reg", titles)
-        capital = [r for r in records if r["record_type"] == "capital_project"]
-        self.assertTrue(capital)
-        self.assertEqual(capital[0]["tax_region"], "US-IN-WEST-LAFAYETTE")
+        self.assertTrue(all(r["record_type"] != "capital_project" for r in records))
+        self.assertEqual(records[0]["tax_region"], "US-IN-WEST-LAFAYETTE")
         for record in records:
             self.assertEqual(validate_record(record), [])
             self.assertEqual(record["source_url"], DOWNLOAD_PAGE)
@@ -221,14 +220,14 @@ class IngestGatewayTests(unittest.TestCase):
             if r["tax_region"] == "US-IN-WEST-LAFAYETTE" and "fund 0101 GENERAL" in r["title"]
         ]
         self.assertTrue(wl_general)
-        self.assertEqual(wl_general[0]["original_budget"]["value"], 22790934.0)
+        self.assertEqual(wl_general[0]["current_budget"]["value"], 22790934.0)
         tc_general = [
             r
             for r in records
             if r["tax_region"] == "US-IN-TIPPECANOE" and "fund 0101 GENERAL" in r["title"]
         ]
         self.assertTrue(tc_general)
-        self.assertEqual(tc_general[0]["original_budget"]["value"], 73572369.0)
+        self.assertEqual(tc_general[0]["current_budget"]["value"], 73572369.0)
         for record in records:
             self.assertEqual(validate_record(record), [], record.get("id"))
         for clock in clocks:

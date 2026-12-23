@@ -18,8 +18,8 @@ import urllib.request
 from html.parser import HTMLParser
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from adapters.clock_status import fetch_failure_reason, status_from_dates
-from adapters.common import BROWSER_UA, NR, parse_iso_date, today_utc
+from adapters.clock_status import fetch_failure_reason
+from adapters.common import DEFAULT_UA, MAX_RESPONSE_BYTES, NR, parse_iso_date, today_utc
 
 DOWNLOAD_PAGE = "https://gateway.ifionline.org/public/download.aspx"
 HELP_PAGE = "https://gateway.ifionline.org/public/help.aspx"
@@ -197,11 +197,33 @@ def parse_pipe_table(raw: bytes) -> Tuple[List[str], List[Dict[str, str]], Optio
         parts = line.split("|")
         if parts and parts[-1] == "":
             parts = parts[:-1]
-        if len(parts) < len(columns):
-            parts = parts + [""] * (len(columns) - len(parts))
+        if len(parts) != len(columns):
+            return columns, [], f"row column count {len(parts)} does not match header count {len(columns)}"
         row = {columns[i]: parts[i].strip() for i in range(len(columns))}
         rows.append(row)
     return columns, rows, None
+
+
+REQUIRED_HEADERS = {
+    "budget_form4b": ("year", "cnty_cd", "unit_code", "fund_cd", "Total budget estimate_adopted"),
+    "budget_form1": ("year", "cnty_cd", "unit_code", "item_approved_amt", "item_description"),
+    "afr_disbursements": ("year", "cnty_cd", "unit_code", "amount"),
+    "afr_debt": ("year", "county_cd_fk", "unit_code", "end_principal_bal"),
+}
+
+
+def validate_gateway_table(kind: str, columns: List[str], rows: List[Dict[str, str]], year: str) -> Tuple[List[Dict[str, str]], Optional[str]]:
+    required = REQUIRED_HEADERS.get(kind, ())
+    missing = [name for name in required if name not in columns]
+    if missing:
+        return [], f"missing required headers: {', '.join(missing)}"
+    kept = []
+    for row in rows:
+        row_year = (row.get("year") or "").strip()
+        if row_year and row_year != str(year):
+            continue
+        kept.append(row)
+    return kept, None
 
 
 def _county_code(row: Dict[str, str]) -> str:
@@ -250,20 +272,18 @@ def slug(text: str) -> str:
     return cleaned[:80] or "item"
 
 
-def expected_due_date(kind: str, year: int) -> str:
-    """Gateway public calendar: budgets made public in November; AFR in March."""
+def expected_month_window(kind: str, year: int) -> str:
+    """Gateway public calendar gives months, not day-level deadlines."""
     if kind.startswith("budget"):
-        return dt.date(year - 1, 11, 30).isoformat()
+        return f"{year - 1}-11"
     if kind.startswith("afr"):
-        return dt.date(year + 1, 3, 31).isoformat()
+        return f"{year + 1}-03"
     return NR
 
 
-def clock_status(due: Optional[dt.date], published: Optional[dt.date], today: dt.date, present: bool) -> Tuple[str, Optional[int]]:
-    del today, present
-    due_s = due.isoformat() if due else NR
-    pub_s = published.isoformat() if published else NR
-    return status_from_dates(due_s, pub_s)
+def expected_due_date(kind: str, year: int) -> str:
+    del kind, year
+    return NR
 
 
 def _header_lookup(headers: Optional[Dict[str, str]], name: str) -> Optional[str]:
@@ -292,7 +312,7 @@ def parse_http_date(value: Optional[str]) -> Optional[dt.date]:
 class GatewayClient:
     """Cookie-aware ASP.NET form client for the public Gateway download page."""
 
-    def __init__(self, timeout: int = 120, user_agent: str = BROWSER_UA) -> None:
+    def __init__(self, timeout: int = 120, user_agent: str = DEFAULT_UA) -> None:
         self.timeout = timeout
         self.user_agent = user_agent
         self.cookie_jar = http.cookiejar.CookieJar()
@@ -319,7 +339,21 @@ class GatewayClient:
         req = urllib.request.Request(DOWNLOAD_PAGE, data=body, headers=headers)
         try:
             with self.opener.open(req, timeout=self.timeout) as resp:
-                return resp.read(), dict(resp.headers), int(resp.status), None
+                final_url = resp.geturl()
+                parsed = urllib.parse.urlparse(final_url)
+                if parsed.scheme != "https" or (parsed.hostname or "").lower() != "gateway.ifionline.org":
+                    return b"", {}, None, f"redirect to disallowed host: {final_url}"
+                chunks = []
+                total = 0
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_RESPONSE_BYTES:
+                        return b"", dict(resp.headers), int(resp.status), f"response exceeded {MAX_RESPONSE_BYTES} bytes"
+                    chunks.append(chunk)
+                return b"".join(chunks), dict(resp.headers), int(resp.status), None
         except urllib.error.HTTPError as exc:
             raw = b""
             try:
@@ -477,16 +511,15 @@ def emit_from_parsed_file(
     clocks: List[Dict[str, Any]] = []
     year = int(spec["year"])
     kind = spec["kind"]
-    due_s = expected_due_date(kind, year)
-    due = parse_iso_date(due_s)
-    published = parse_http_date(last_modified)
-    published_s = published.isoformat() if published else NR
+    due_s = NR
+    month_window = expected_month_window(kind, year)
+    published_s = NR
     http_status = snap.get("http_status")
     fail_reason = fetch_failure_reason(http_status, fetch_error, raw, headers)
     file_ok = fail_reason is None and parse_error is None
 
     statewide_present = file_ok and len(rows) > 0
-    status, lag = clock_status(due, published, today, statewide_present if file_ok else False)
+    status, lag = "observed", None
     fail_access = "bulk_csv"
     if fail_reason:
         status = "client_request_failed"
@@ -517,7 +550,8 @@ def emit_from_parsed_file(
             detail=(
                 f"Gateway bulk file {spec['file_option']} year {spec['year']} unit type {spec['unit_type']}: "
                 f"HTTP {http_status}; rows {len(rows)}; fetch_or_parse_error {detail_error}; "
-                f"Last-Modified {last_modified or NR}. Public calendar: {HELP_PAGE}."
+                f"server Last-Modified metadata {last_modified or NR}; "
+                f"expected-month window {month_window}. Public calendar: {HELP_PAGE}."
             ),
         )
     )
@@ -531,7 +565,7 @@ def emit_from_parsed_file(
     for unit in target_units:
         unit_rows = filter_unit_rows(rows, unit) if file_ok else []
         present = len(unit_rows) > 0
-        unit_status, unit_lag = clock_status(due, published, today, present)
+        unit_status, unit_lag = "observed", None
         unit_access = "bulk_csv"
         if fail_reason:
             unit_status = "client_request_failed"
@@ -596,7 +630,7 @@ def _records_for_unit(
                 id=f"{prefix}/gateway/budget-form4b-{year}",
                 record_type="checkbook_feed",
                 title=f"{unit['unit_name']} {year} Gateway Form 4B fund budgets ({len(rows)} funds)",
-                original_budget=money(total if counted else None, f"sum of Form 4B Total budget estimate_adopted for fiscal year {year}"),
+                current_budget=money(total if counted else None, f"sum of Form 4B Total budget estimate_adopted for fiscal year {year}"),
                 notes=(
                     f"Indiana Gateway Budget Data Form 4B, county {unit['county_code']}, unit {unit['unit_code']}, "
                     f"SBOA {unit['sboa_id']}, year {year}. Layout: {LAYOUT_BUDGET}."
@@ -614,7 +648,7 @@ def _records_for_unit(
                     id=f"{prefix}/gateway/budget-form4b-{year}/fund-{slug(fund_cd)}-{slug(fund_name)}",
                     record_type="checkbook_feed",
                     title=f"{unit['unit_name']} {year} fund {fund_cd} {fund_name}",
-                    original_budget=money(adopted, f"Form 4B Total budget estimate_adopted, fiscal year {year}"),
+                    current_budget=money(adopted, f"Form 4B Total budget estimate_adopted, fiscal year {year}"),
                     notes=(
                         f"Adopted net tax rate {row.get('Net Tax Rate_adopted') or NR}; "
                         f"NAV {row.get('Net Assessed Valuation') or NR}; "
@@ -628,7 +662,7 @@ def _records_for_unit(
         total = 0.0
         counted = 0
         for row in rows:
-            amt = parse_amount(row.get("item_approved_amt") or row.get("item_amt"))
+            amt = parse_amount(row.get("item_approved_amt"))
             if amt is not None:
                 total += amt
                 counted += 1
@@ -639,7 +673,7 @@ def _records_for_unit(
                 id=f"{prefix}/gateway/budget-form1-{year}",
                 record_type="checkbook_feed",
                 title=f"{unit['unit_name']} {year} Gateway Form 1 line-item budget ({len(rows)} lines)",
-                original_budget=money(total if counted else None, f"sum of Form 1 item_approved_amt for fiscal year {year}"),
+                current_budget=money(total if counted else None, f"sum of Form 1 item_approved_amt for fiscal year {year}"),
                 notes=(
                     f"Indiana Gateway Line-Item Budget Estimate (Form 1), county {unit['county_code']}, "
                     f"unit {unit['unit_code']}, year {year}."
@@ -648,9 +682,8 @@ def _records_for_unit(
         )
         for row in _top_rows(rows, "item_approved_amt", LINE_ITEM_LIMIT):
             item = row.get("item_description") or row.get("item_ref_code") or "line"
-            approved = parse_amount(row.get("item_approved_amt") or row.get("item_amt"))
-            category = (row.get("expenditure_cat_description") or "").upper()
-            rec_type = "capital_project" if "CAPITAL" in category else "checkbook_feed"
+            approved = parse_amount(row.get("item_approved_amt"))
+            rec_type = "checkbook_feed"
             records.append(
                 _base_record(
                     unit,
@@ -661,7 +694,7 @@ def _records_for_unit(
                     ),
                     record_type=rec_type,
                     title=f"{unit['unit_name']} {year}: {item}",
-                    original_budget=money(approved, f"Form 1 item_approved_amt, fiscal year {year}"),
+                    current_budget=money(approved, f"Form 1 item_approved_amt, fiscal year {year}"),
                     notes=(
                         f"Fund {row.get('fund_cd')} {row.get('fund_description')}; "
                         f"department {row.get('department_description')}; "
@@ -687,11 +720,10 @@ def _records_for_unit(
                 id=f"{prefix}/gateway/afr-disbursements-{year}",
                 record_type="checkbook_feed",
                 title=f"{unit['unit_name']} {year} AFR disbursements by fund ({len(rows)} lines)",
-                current_cost={
+                disbursement_amount={
                     "value": round(total, 2) if counted else NR,
                     "currency": "USD",
                     "basis": f"sum of AFR Disbursements by Fund amount for reporting year {year}",
-                    "outlays_to_date": round(total, 2) if counted else NR,
                 }
                 if counted
                 else NR,
@@ -714,11 +746,10 @@ def _records_for_unit(
                     ),
                     record_type="checkbook_feed",
                     title=f"{unit['unit_name']} {year} AFR: {row.get('fund_name')} / {item}",
-                    current_cost={
+                    disbursement_amount={
                         "value": round(amt, 2) if amt is not None else NR,
                         "currency": "USD",
                         "basis": f"AFR disbursement amount, reporting year {year}",
-                        "outlays_to_date": round(amt, 2) if amt is not None else NR,
                     },
                     notes=(
                         f"Class {row.get('class_name')}; disbursement code {row.get('disburse_code')}; "
@@ -746,11 +777,10 @@ def _records_for_unit(
                     f"{unit['unit_name']} {year} AFR debt outstanding "
                     f"({len(rows)} instrument{'s' if len(rows) != 1 else ''})"
                 ),
-                current_cost={
+                outstanding_principal={
                     "value": round(total, 2) if counted else NR,
                     "currency": "USD",
                     "basis": f"sum of AFR end_principal_bal for reporting year {year}",
-                    "outlays_to_date": NR,
                 }
                 if counted
                 else NR,
@@ -771,11 +801,10 @@ def _records_for_unit(
                     id=f"{prefix}/gateway/afr-debt-{year}/{slug(desc)}",
                     record_type="checkbook_feed",
                     title=f"{unit['unit_name']} {year} debt: {desc}",
-                    current_cost={
+                    outstanding_principal={
                         "value": round(bal, 2) if bal is not None else NR,
                         "currency": "USD",
                         "basis": f"AFR end_principal_bal, reporting year {year}",
-                        "outlays_to_date": NR,
                     },
                     notes=(
                         f"Class {row.get('debt_class_name')}; principal due within 1 year "
@@ -858,6 +887,11 @@ def ingest_gateway(
             headers,
         )
         columns, rows, parse_error = parse_pipe_table(raw)
+        if parse_error is None:
+            rows, header_error = validate_gateway_table(spec["kind"], columns, rows, spec["year"])
+            if header_error:
+                parse_error = header_error
+                rows = []
         if fail_reason is None:
             fail_reason = fetch_failure_reason(status, err, raw, headers)
         if fail_reason:

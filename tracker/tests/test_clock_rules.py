@@ -18,7 +18,7 @@ from adapters.clock_status import (  # noqa: E402
     fetch_failure_reason,
     status_from_dates,
 )
-from adapters.federal_data_act import classify_certification  # noqa: E402
+from adapters.federal_data_act import classify_certification_event  # noqa: E402
 from adapters.high_impact_slices import build_ca_outputs, parse_pointer_csv  # noqa: E402
 from adapters.indiana_gateway import emit_from_parsed_file, ingest_gateway, parse_pipe_table  # noqa: E402
 from tests.schema_helpers import validate_clock  # noqa: E402
@@ -179,13 +179,13 @@ class DateAndScheduleTests(unittest.TestCase):
         status, lag = status_from_dates("not_reported", "2026-02-13")
         self.assertEqual(status, "observed")
         self.assertIsNone(lag)
-        fed_status, fed_lag, _, _ = classify_certification("2026-02-13", "not_reported", today=dt.date(2026, 12, 23))
+        fed_status, fed_lag, _ = classify_certification_event("not_reported", "2026-02-13", "2026-02-13", today=dt.date(2026, 12, 23))
         self.assertEqual(fed_status, "observed")
         self.assertIsNone(fed_lag)
 
     def test_missing_certification_before_and_after_due_date(self) -> None:
-        before, lag_b, _, _ = classify_certification(None, "2026-12-31", today=dt.date(2026, 12, 23), q_label="FY2026-Q4")
-        after, lag_a, _, detail = classify_certification(None, "2026-02-18", today=dt.date(2026, 12, 23), q_label="FY2026-Q1")
+        before, lag_b, _ = classify_certification_event("2026-12-31", "not_reported", "not_reported", today=dt.date(2026, 12, 23))
+        after, lag_a, detail = classify_certification_event("2026-02-18", "not_reported", "not_reported", today=dt.date(2026, 12, 23))
         self.assertEqual(before, "observed")
         self.assertIsNone(lag_b)
         self.assertEqual(after, "no_date_recorded")

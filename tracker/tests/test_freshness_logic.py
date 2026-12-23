@@ -117,7 +117,8 @@ class NycFmsDateLabelTests(unittest.TestCase):
         self.assertIn("2026-05-18", clock["detail"])
         self.assertIn("not used as a financial-data lag measurement", clock["detail"])
         self.assertEqual(validate_clock(clock), [])
-        self.assertEqual(records[0]["current_cost"]["value"], 4476437417.0)
+        self.assertEqual(records[0]["capital_budget_line"]["value"], 4476437417.0)
+        self.assertEqual(records[0]["actual_progress"], "not_reported")
         self.assertEqual(validate_record(records[0]), [])
 
 

@@ -6,8 +6,6 @@ from typing import Any, Dict, Optional, Tuple
 
 from adapters.common import NR, parse_iso_date
 
-REAL_DATE_LEN = 10
-
 
 def is_real_date(value: Any) -> bool:
     if not value or value == NR:
@@ -15,16 +13,16 @@ def is_real_date(value: Any) -> bool:
     return parse_iso_date(str(value)) is not None
 
 
-def compute_lag_days(expected_due_date: Any, actual_publish_date: Any) -> Optional[int]:
+def compute_lag_days(expected_due_date: Any, actual_date: Any) -> Optional[int]:
     due = parse_iso_date(str(expected_due_date) if expected_due_date else None)
-    published = parse_iso_date(str(actual_publish_date) if actual_publish_date else None)
+    published = parse_iso_date(str(actual_date) if actual_date else None)
     if due is None or published is None:
         return None
     return (published - due).days
 
 
-def status_from_dates(expected_due_date: Any, actual_publish_date: Any) -> Tuple[str, Optional[int]]:
-    lag = compute_lag_days(expected_due_date, actual_publish_date)
+def status_from_dates(expected_due_date: Any, actual_date: Any) -> Tuple[str, Optional[int]]:
+    lag = compute_lag_days(expected_due_date, actual_date)
     if lag is None:
         return "observed", None
     if lag > 0:
@@ -53,29 +51,42 @@ def fetch_failure_reason(
             expected = int(length_raw)
         except ValueError:
             expected = None
-        if expected is not None and len(raw) < expected:
+        if expected is not None and raw is not None and len(raw) < expected:
             return f"incomplete body: received {len(raw)} of {expected} bytes"
     return None
+
+
+def measured_actual_date(event: Dict[str, Any]) -> Any:
+    if event.get("event_type") == "certification":
+        return event.get("first_certification_date") or event.get("actual_publish_date")
+    return event.get("actual_publish_date")
 
 
 def clock_invariant_errors(event: Dict[str, Any]) -> list:
     errors = []
     due_ok = is_real_date(event.get("expected_due_date"))
-    pub_ok = is_real_date(event.get("actual_publish_date"))
+    actual = measured_actual_date(event)
+    pub_ok = is_real_date(actual)
     lag = event.get("lag_days")
     status = event.get("status")
     if lag is not None and not (due_ok and pub_ok):
         errors.append(f"{event.get('id')}: lag_days set without both source dates")
     if lag is not None and due_ok and pub_ok:
-        expected = compute_lag_days(event.get("expected_due_date"), event.get("actual_publish_date"))
+        expected = compute_lag_days(event.get("expected_due_date"), actual)
         if lag != expected:
             errors.append(f"{event.get('id')}: lag_days {lag} != computed {expected}")
     if status == "late" and not (isinstance(lag, int) and lag > 0):
         errors.append(f"{event.get('id')}: late without lag_days > 0")
     if status == "on_time" and not (due_ok and pub_ok and isinstance(lag, int) and lag <= 0):
         errors.append(f"{event.get('id')}: on_time without both dates and lag_days <= 0")
+    if status in ("late", "on_time") and event.get("collection_complete") is False:
+        errors.append(f"{event.get('id')}: late/on_time emitted from an incomplete collection")
+    if status == "undetermined" and lag is not None:
+        errors.append(f"{event.get('id')}: undetermined status must have null lag")
     if status == "never_published":
         errors.append(f"{event.get('id')}: never_published is not a generated status")
     if event.get("transparency_accessibility") == "blocked_or_broken":
         errors.append(f"{event.get('id')}: blocked_or_broken is not a generated accessibility value")
+    if str(event.get("id", "")).startswith("us-in/gateway/") and status in ("late", "on_time"):
+        errors.append(f"{event.get('id')}: Gateway bulk-file rows cannot be late or on_time")
     return errors

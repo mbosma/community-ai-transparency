@@ -7,10 +7,25 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(64 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def count_jsonl_rows(path: str) -> int:
+    if not os.path.exists(path):
+        return 0
+    with open(path, "r", encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
+
+
 class HashChainedLedger:
-    def __init__(self, base_dir: str):
+    def __init__(self, base_dir: str, run_dir: Optional[str] = None):
         self.base_dir = os.path.abspath(base_dir)
-        self.out_dir = os.path.join(self.base_dir, "out")
+        self.out_dir = os.path.abspath(run_dir) if run_dir else os.path.join(self.base_dir, "out")
         self.snap_dir = os.path.join(self.base_dir, "snapshots")
         self.log_path = os.path.join(self.out_dir, "ledger.jsonl")
         self.checkpoint_path = os.path.join(self.out_dir, "checkpoint.json")
@@ -18,7 +33,7 @@ class HashChainedLedger:
         os.makedirs(self.snap_dir, exist_ok=True)
 
     def reset_run_outputs(self) -> None:
-        """Clear derived output files before a fresh full MVP build."""
+        """Clear only the current run directory. Earlier completed runs are kept."""
         for name in (
             "ledger.jsonl",
             "checkpoint.json",
@@ -27,6 +42,7 @@ class HashChainedLedger:
             "coverage_matrix.json",
             "agent-manifest.json",
             "llms.txt",
+            "COMPLETE",
         ):
             p = os.path.join(self.out_dir, name)
             if os.path.exists(p):
@@ -93,6 +109,23 @@ class HashChainedLedger:
             "observed_at": entry["logged_at"],
         }
 
+    def record_artifact(self, name: str, path: str, row_count: Optional[int] = None) -> Dict[str, Any]:
+        digest = sha256_file(path)
+        entry = self._append(
+            {
+                "entry_type": "artifact",
+                "artifact_name": name,
+                "source_url": f"local://{name}",
+                "snapshot_path": os.path.relpath(path, self.base_dir),
+                "payload_sha256": digest,
+                "bytes": os.path.getsize(path),
+                "row_count": row_count,
+                "http_status": None,
+                "merkle_root": None,
+            }
+        )
+        return {"sha256": digest, "row_count": row_count, "ledger_index": entry["index"]}
+
     @staticmethod
     def merkle_root(hex_hashes: List[str]) -> Optional[str]:
         if not hex_hashes:
@@ -107,7 +140,12 @@ class HashChainedLedger:
             level = nxt
         return level[0].hex()
 
-    def write_checkpoint(self) -> Dict[str, Any]:
+    def write_checkpoint(
+        self,
+        artifacts: Optional[Dict[str, Any]] = None,
+        previous_checkpoint_sha256: Optional[str] = None,
+        run_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         entries = [json.loads(l) for l in open(self.log_path, "r", encoding="utf-8") if l.strip()]
         snap_hashes = [e["payload_sha256"] for e in entries if e.get("entry_type") == "snapshot"]
         root = self.merkle_root(snap_hashes)
@@ -117,7 +155,7 @@ class HashChainedLedger:
             {
                 "entry_type": "checkpoint",
                 "source_url": "local://checkpoint",
-                "snapshot_path": "out/checkpoint.json",
+                "snapshot_path": "checkpoint.json",
                 "payload_sha256": root,
                 "bytes": len(snap_hashes),
                 "http_status": None,
@@ -125,14 +163,17 @@ class HashChainedLedger:
             }
         )
         checkpoint = {
-            "checkpoint_version": "0.1",
+            "checkpoint_version": "0.2",
             "created_at": head_entry["logged_at"],
+            "run_id": run_id,
+            "previous_checkpoint_sha256": previous_checkpoint_sha256,
             "snapshot_count": len(snap_hashes),
             "ledger_entry_count": head_entry["index"] + 1,
             "ledger_head_index": head_entry["index"],
             "ledger_head_hash": head_entry["entry_hash"],
             "merkle_root_sha256": root,
             "ots_ready_digest_sha256": root,
+            "artifacts": artifacts or {},
             "anchoring_instructions": "Anchor merkle_root_sha256 with OpenTimestamps (ots stamp) or a Tessera witness log.",
         }
         with open(self.checkpoint_path, "w", encoding="utf-8") as f:

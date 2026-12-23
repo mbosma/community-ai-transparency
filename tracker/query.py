@@ -8,7 +8,19 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(BASE, "out")
+
+
+def output_dir() -> str:
+    latest = os.path.join(BASE, "out", "latest.json")
+    if os.path.exists(latest):
+        info = json.load(open(latest, "r", encoding="utf-8"))
+        run_dir = os.path.join(BASE, "out", "runs", info["run_id"])
+        if os.path.isdir(run_dir):
+            return run_dir
+    return os.path.join(BASE, "out")
+
+
+OUT = output_dir()
 
 
 def load_jsonl(filename: str) -> List[Dict[str, Any]]:
@@ -66,8 +78,9 @@ def build_summary() -> Dict[str, Any]:
     ckpt = json.load(open(os.path.join(OUT, "checkpoint.json"), "r", encoding="utf-8"))
     coverage = json.load(open(os.path.join(OUT, "coverage_matrix.json"), "r", encoding="utf-8"))
     status_counts = Counter(c.get("status") for c in clocks)
-    top_late = sorted(
-        [c for c in clocks if isinstance(c.get("lag_days"), int) and c["lag_days"] > 0],
+    rankings_suppressed = bool(coverage.get("rankings_suppressed"))
+    top_late = [] if rankings_suppressed else sorted(
+        [c for c in clocks if c.get("status") == "late" and isinstance(c.get("lag_days"), int) and c["lag_days"] > 0],
         key=lambda c: -c["lag_days"],
     )[:10]
     return {

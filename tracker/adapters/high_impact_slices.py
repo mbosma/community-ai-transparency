@@ -287,19 +287,16 @@ def build_nyc_outputs(
                 "tax_region": "US-NY-NYC",
                 "title": r.get("fms_project_name") or r.get("agency_project_name") or fms_id,
                 "original_budget": NR,
-                "current_cost": {
+                "current_cost": NR,
+                "capital_budget_line": {
                     "value": budget,
                     "currency": "USD",
                     "basis": "NYC Capital Projects Dashboard total_budget (FMS)",
-                    "outlays_to_date": spend,
                 },
+                "spend_to_date": spend,
                 "contractors": NR,
                 "completion_deadline": NR,
-                "actual_progress": {
-                    "physical_percent": NR,
-                    "phase": r.get("current_phase") or NR,
-                    "financial_share_spent": share,
-                },
+                "actual_progress": NR,
                 "transparency_accessibility": "api",
                 "machine_readable": True,
                 "http_status": nyc_snap.get("http_status"),
@@ -450,19 +447,15 @@ def run(ledger: HashChainedLedger) -> Tuple[List[Dict[str, Any]], List[Dict[str,
                     "tax_region": "US-IL-CHICAGO",
                     "title": r.get("purchase_order_description") or f"Chicago PO {po}",
                     "original_budget": NR,
-                    "current_cost": {
+                    "current_cost": NR,
+                    "contract_award_value": {
                         "value": amt,
                         "currency": "USD",
                         "basis": f"Chicago contract award_amount (revision {rev})",
-                        "outlays_to_date": NR,
                     },
+                    "contract_end_date": str(r.get("end_date"))[:10] if r.get("end_date") else NR,
                     "contractors": [r["vendor_name"]] if r.get("vendor_name") else NR,
-                    "completion_deadline": {
-                        "value": str(r.get("end_date"))[:10],
-                        "basis": "contract end_date",
-                    }
-                    if r.get("end_date")
-                    else NR,
+                    "completion_deadline": NR,
                     "actual_progress": NR,
                     "transparency_accessibility": "api",
                     "machine_readable": True,

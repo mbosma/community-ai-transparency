@@ -6,16 +6,33 @@ clock events, then write machine-readable outputs for local verification.
 ## What the tool does
 
 1. Adapters fetch public sources and write raw responses to `snapshots/`.
-2. Each snapshot is appended to a SHA-256 hash chain in `out/ledger.jsonl`.
+2. Each snapshot is appended to a SHA-256 hash chain in the current run
+   directory under `out/runs/`.
 3. Records and clock events are written as JSONL and checked against the
    schemas in `schemas/`.
-4. `verify.py` recomputes snapshot hashes, chain links, and the Merkle root.
+4. `verify.py` recomputes snapshot hashes, chain links, derived-feed hashes,
+   row counts, ledger pointers, clock invariants, and the Merkle root.
 
-Missing fields are stored as `not_reported`. `lag_days` is set only when both
-the expected date and the publish date come from the source. `on_time` is used
-only in that case and only when the lag is zero or negative. A missing
-certification date after the due date is `no_date_recorded`. A failed client
-request is `client_request_failed`.
+Verification detects edits relative to a retained checkpoint. It does not
+prove when a government published something. Someone who rewrites every local
+file can recompute a matching checkpoint.
+
+Missing fields are stored as `not_reported`. Federal lateness is measured from
+the first certification date in submission history. A later recertification is
+recorded separately and is not treated as lateness. `actual_publish_date` holds
+a publication date, not a certification date. `lag_days` is set only when both
+the due date and the measured certification date are present. If the first
+certification falls after a weekend or federal-holiday due date and on or
+before the next business day, the status is `undetermined` and lag is null.
+Indiana Gateway bulk files use an expected-month window. HTTP Last-Modified is
+stored only as server metadata and is not used for lateness. Gateway bulk-file
+rows are not marked `late` or `on_time`. A missing certification date after the
+due date is `no_date_recorded`. A failed client request is
+`client_request_failed`. An incomplete paginated collection does not emit
+`late` or `on_time` rows.
+
+Each run is written to its own directory under `out/runs/` and is finalized
+only after the checkpoint is written. Earlier runs are kept.
 
 ## Coverage
 
@@ -68,6 +85,6 @@ ledger.py                Hash chain and Merkle checkpoint
 verify.py                Snapshot, chain, and JSON verifier
 query.py                 Query CLI
 run_mvp.py               End-to-end runner
-out/                     Generated feeds (gitignored)
+out/runs/                One directory per completed run (gitignored)
 snapshots/               Raw hashed payloads (gitignored)
 ```
